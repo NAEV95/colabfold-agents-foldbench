@@ -49,11 +49,10 @@ def top_samples(rows):
         target = r["pdb_id"]
         seed, sample = sample_id(r)
         score = _score_key(r["ranking_score"])
-        if math.isfinite(score):
-            key = (target, seed, sample)
-            if key in rankings and rankings[key] != score:
-                raise ValueError(f"conflicting ranking_score for {key}")
-            rankings[key] = score
+        key = (target, seed, sample)
+        if key in rankings and rankings[key] != score:
+            raise ValueError(f"conflicting ranking_score for {key}")
+        rankings[key] = score
         rank = score, seed, sample
         if target not in best or rank < best[target]:
             best[target] = rank
