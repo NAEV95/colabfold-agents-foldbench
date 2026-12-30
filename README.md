@@ -234,6 +234,29 @@ diffusion on the `faster` branch does the same for Boltz-2: SD 0.012 Å in 16-bi
 C-N line of both arms beside the DockQ interval, from folds of the same targets, seeds and settings. It reads folds you already have. There is no
 agreed limit yet.
 
+### Interchain overlaps
+
+The [geometry screen from WARP and Claude](https://github.com/sokrypton/colabfold-agents/blob/main/BENCHMARK.md#interchain-overlaps-in-8-bit-diffusion)
+counts a sample once if two `ATOM` records named `CA` or `P` on different chains are strictly less than 3 Å apart.
+It reads `label_atom_id` and `label_asym_id` from the first model in each CIF. The experimental structures use
+their own chains. Count each distinct experimental target once. This is an offline diagnostic. It does not change any accuracy rule.
+
+```sh
+python3 interchain.py runs/o-*.tgz --truth data/structures --csv o.csv
+python3 interchain.py runs/n-*.tgz --truth data/structures --csv n.csv
+python3 interchain.py --base o.csv --arm n.csv --truth data/structures --by-target
+```
+
+Use one run per folder or archive, or pass the run folders directly after `--base` and `--arm`. The optional
+CSV saves sample IDs, winner flags and overlap flags so the comparison can be repeated after the structures are removed.
+Give each run a unique name within an arm. Use separate comparisons for distinct panels.
+
+The pooled rates count draws. The paired lines use the intersection of the two arms and show missing counts separately.
+Pair all draws by target, seed and sample number. Pair winners by target and seed, allowing the two arms to choose
+different draws. A positive change means more overlaps. The ranking table selects the best finite score per seed,
+breaking ties by lower sample number. Without a table a single sample or a matching winner copy supplies the top.
+Missing winners are reported as unranked. A bare folder without seed metadata needs `--seed` for a paired comparison.
+
 ## Rules for a result others can trust
 
 1. **Write down the build, the flags and the seeds before you fold.** Then look once, after all of them are scored.
