@@ -10,8 +10,8 @@ model's own. Environment variables reach cf-af3 as they are, and those that star
 Writes <run>/pred/<pdb_id>/<pdb_id>.cif and its samples and JSONs, <run>/pred/<pdb_id>/fold.log, and <run>/status.csv (a row a target:
 exit status, seconds, tokens). A run skips successful folds and retries the rest; a folder that holds another build or
 other settings is refused. The status is "running" until the fold finishes,
-"timeout" on timeout and "empty" for exit 0 without a non-empty .cif. <run>/run.json records the settings, the binary's sha256 and git
-commit, and the GPU.
+"timeout" on timeout, "binary-changed" on a rebuild during a fold and "empty" for exit 0 without a non-empty .cif.
+<run>/run.json records the settings, the binary's sha256 and git commit, and the GPU.
 """
 import argparse
 import csv
@@ -80,7 +80,24 @@ def main(argv=None):
     repo = os.path.dirname(binary)
     os.makedirs(os.path.join(args.run, "pred"), exist_ok=True)
     with open(binary, "rb") as f:
+        original = os.fstat(f.fileno())
         sha = hashlib.sha256(f.read()).hexdigest()
+
+    # Check the file we hashed without reading the whole binary per target.
+    def version(st):
+        return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+    def check_binary(target=None):
+        try:
+            if version(os.stat(binary)) == version(original):
+                return
+        except OSError:
+            pass
+        if target is not None:
+            record(target, "binary-changed", "")
+        sys.exit(f"{binary}: binary changed during the run")
+
+    check_binary()
     git_status = _sh(repo, "git", "status", "--porcelain", "--untracked-files=no")
     run_meta = {
         "model": args.model,
@@ -153,6 +170,7 @@ def main(argv=None):
         out = os.path.join(out_dir, f"{pdb_id}.cif")
         if folded_ok(pdb_id):
             continue
+        check_binary()
         os.makedirs(out_dir, exist_ok=True)
         # A fold can write outputs before failing. None may stand in for the next attempt.
         record(pdb_id, "running", "")
@@ -168,6 +186,7 @@ def main(argv=None):
         secs = time.time() - t0
         with open(os.path.join(out_dir, "fold.log"), "w", encoding="utf-8") as f:
             f.write(" ".join(cmd) + "\n\n" + log)
+        check_binary(pdb_id)
         if code == 0 and not has_output(out):
             code = "empty"
         last = log.strip().splitlines()[-1] if log.strip() else ""
