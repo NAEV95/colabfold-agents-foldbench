@@ -195,29 +195,38 @@ for pdb_id in targets:
         rows = [{"seed": seed, "sample": "0", "ranking_score": score, "file": top}]
     else:
         continue                                   # (not folded: counted as unscored)
-    several = len({r["seed"] for r in rows}) > 1
-    for r in rows:
-        name = r.get("file") or (f"{pdb_id}_seed{r['seed']}_sample{r['sample']}.cif" if several else f"{pdb_id}_sample{r['sample']}.cif")
+    # Match the integer keys used by top_samples() and Joint.top() even
+    # when a CSV round trip rendered 75 as 75.0. Check for aliases before
+    # staging so two rows cannot overwrite the same prediction.
+    try:
+        ids = [sample_id(dict(r, pdb_id=pdb_id)) for r in rows]
+    except ValueError as exc:
+        sys.exit(f"{ranks}: {exc}")
+    if len(set(ids)) != len(ids):
+        sys.exit(f"{ranks}: duplicate seed and sample")
+    several = len({seed for seed, _ in ids}) > 1
+    for r, (seed, sample) in zip(rows, ids):
+        stem = f"{pdb_id}_seed{seed}" if several else pdb_id
+        name = r.get("file") or f"{stem}_sample{sample}.cif"
         src = os.path.join(d, name)
-        dst = os.path.join(post, f"{pdb_id}_seed{r['seed']}_sample{r['sample']}.cif")
+        if not r.get("file") and not os.path.isfile(src):
+            # Older exports may also use the literal CSV spelling on disk.
+            raw_stem = f"{pdb_id}_seed{r['seed']}" if several else pdb_id
+            src = os.path.join(d, f"{raw_stem}_sample{r['sample']}.cif")
+        dst = os.path.join(post, f"{pdb_id}_seed{seed}_sample{sample}.cif")
         # (a target folded again since: its new structure; drop any cached FoldBench detail JSONs for this sample)
         staged = stage_prediction(src, dst, previous, current)
         if staged:
             detail_dir = os.path.join(ev, NAME, "detail")
             if os.path.isdir(detail_dir):
-                prefixes = {f"{pdb_id}_{r['seed']}_{r['sample']}_"}
-                try:
-                    s_id, p_id = sample_id({"pdb_id": pdb_id, "seed": r["seed"], "sample": r["sample"]})
-                    prefixes.add(f"{pdb_id}_{s_id}_{p_id}_")
-                except ValueError:
-                    pass
+                prefixes = {f"{pdb_id}_{r['seed']}_{r['sample']}_", f"{pdb_id}_{seed}_{sample}_"}
                 for fn in os.listdir(detail_dir):
                     if fn.endswith(".json") and any(fn.startswith(p) for p in prefixes):
                         path = os.path.join(detail_dir, fn)
                         if os.path.isfile(path):
                             os.remove(path)
             os.replace(staged, dst)  # Publish only after removing the old details.
-        refs.append({"pdb_id": pdb_id, "seed": r["seed"], "sample": r["sample"], "ranking_score": r["ranking_score"],
+        refs.append({"pdb_id": pdb_id, "seed": seed, "sample": sample, "ranking_score": r["ranking_score"],
                      "prediction_path": dst})
 with open(cache + ".part", "w") as f:
     json.dump(current, f)

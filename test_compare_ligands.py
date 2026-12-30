@@ -176,6 +176,16 @@ class LigandsTopValidationTests(unittest.TestCase):
         header = "pdb_id,native_chain_id_1,native_chain_id_2,ligand_id,seed,sample,rmsd,lddt-pli\n"
         (run / "raw/interface_protein_ligand_ost.csv").write_text(header + "".join(ligand_rows))
 
+    def test_mixed_decimal_ids_keep_ligands_paired(self):
+        with tempfile.TemporaryDirectory() as path:
+            root = Path(path)
+            self._setup_run(root, ["a,A,B,X,75.0,0.0,1,0.9\n", "a,A,B,X,75,1,3,0.8\n"])
+            (root / "eval/run/prediction_reference.csv").write_text(
+                "pdb_id,seed,sample,ranking_score\na,75,0,1.0\na,75.0,1.0,0.5\n")
+            key = ("a", "A", "B", "X")
+            self.assertEqual(ligands.top(root), {key: (1., .9)})
+            self.assertEqual(ligands.all_samples(root), {key + (75, 0): (1., .9), key + (75, 1): (3., .8)})
+
     def test_success_changes_before_target_averaging(self):
         with tempfile.TemporaryDirectory() as path:
             a, b = Path(path) / "ref", Path(path) / "mode"

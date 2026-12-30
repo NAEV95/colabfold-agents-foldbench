@@ -68,7 +68,7 @@ class LigandPairTests(unittest.TestCase):
         with (ev / "run/prediction_reference.csv").open("w", newline="") as f:
             w = csv.writer(f)
             w.writerow(["pdb_id", "seed", "sample", "ranking_score", "prediction_path"])
-            w.writerows([["case", 44, 0, .6, "wrong.cif"], ["case", 44, 1, .8, "moved.cif"]])
+            w.writerows([["case", 44, 0, .6, "wrong.cif"], ["case", "44.0", "1.0", .8, "moved.cif"]])
         (obj.truth / "case.cif").touch()
         (ev / "post/case_seed44_sample0.cif").touch()
         with self.assertRaisesRegex(ValueError, "selected CIF"):

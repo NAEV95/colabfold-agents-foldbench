@@ -157,6 +157,34 @@ class ScoreSafetyTests(unittest.TestCase):
                 self.assertNotIn("Traceback", result.stderr)
                 self.assertEqual((run / "eval" / "lookup.txt").read_text().strip(), "scoring in progress")
 
+    def test_ranked_decimal_ids_stage_the_winners_integer_filename(self):
+        with tempfile.TemporaryDirectory() as td:
+            run, cmd, env = self._setup_fixture(Path(td), seeds="75")
+            pred = run / "pred/T1"
+            (pred / "T1_ranking_scores.csv").write_text(
+                "seed,sample,ranking_score\n75.0,0.0,0.9\n75,1,0.7\n75.0,2.0,0.6\n")
+            for name in ("T1_sample0.cif", "T1_sample1.cif", "T1_sample2.0.cif"):
+                (pred / name).write_text("fold\n")
+            result = subprocess.run(cmd, env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            with (run / "eval/run/prediction_reference.csv").open() as f:
+                rows = list(csv.DictReader(f))
+            self.assertEqual([(r["seed"], r["sample"]) for r in rows], [("75", str(i)) for i in range(3)])
+            for i, r in enumerate(rows):
+                path = run / f"eval/post/T1_seed75_sample{i}.cif"
+                self.assertTrue(path.is_file())
+                self.assertEqual(Path(r["prediction_path"]), path)
+
+    def test_ranked_id_alias_cannot_replace_a_sample(self):
+        with tempfile.TemporaryDirectory() as td:
+            run, cmd, env = self._setup_fixture(Path(td), seeds="75")
+            (run / "pred/T1/T1_ranking_scores.csv").write_text(
+                "seed,sample,ranking_score\n75,0,0.9\n75.0,0.0,0.7\n")
+            result = subprocess.run(cmd, env=env, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("duplicate seed and sample", result.stderr)
+            self.assertFalse((run / "eval/post/T1_seed75_sample0.cif").exists())
+
     def test_single_sample_seed_normalization(self):
         cases = [
             ("42", "42"),
