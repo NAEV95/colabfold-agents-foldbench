@@ -3,7 +3,13 @@
 
     python3 bonds.py runs/base runs/arm [runs/more.tgz ...] [--csv=out.csv]
 
-Each argument is a run folder of run.py (or a .tgz of one, or any folder of .cif files). For the three backbone bonds it prints the mean
+    python3 bonds.py --pool runs/base-s*.csv [--csv=base.csv]
+
+For --pool, give one complete --csv report per seed from one arm, with distinct run names.
+The name "pooled" is reserved for the result.
+Pool individual bonds across seeds, including the variation between run means. Check target and seed coverage separately.
+
+Without --pool, each argument is a run folder of run.py (or a .tgz of one, or any folder of .cif files). For the three backbone bonds it prints the mean
 length, its standard deviation (SD) and how many are off by more than 0.15 A. Broken bonds are counted but left out of the mean and the SD,
 so that one bad loop does not hide a small change of all the others. Count a named sample once, including when cf-af3 also writes
 the winning sample under the target name. Skip score.py's evaluation copies in eval/post.
@@ -137,6 +143,10 @@ def measure(path):
                 v[0] += 1
                 v[1] += e
                 v[2] += e * e
+    return summary(os.path.basename(path.rstrip("/")), count, total)
+
+
+def summary(name, count, total):
     rows = []
     for kind, (n, s, q, broken) in total.items():
         if not (n or broken):
@@ -149,22 +159,66 @@ def measure(path):
         else:
             mean_len = math.nan
             sd = math.nan
-        rows.append(dict(run=os.path.basename(path.rstrip("/")), structures=count, bond=kind, bonds=n + broken,
+        rows.append(dict(run=name, structures=count, bond=kind, bonds=n + broken,
                          mean=mean_len, sd=sd, broken=broken / (n + broken)))
     return rows
+
+
+def pool(paths):
+    total = {k: [0, 0.0, 0.0, 0] for k in IDEAL}
+    runs = set()
+    count = 0
+    for path in paths:
+        with open(path, newline="") as f:
+            rows = list(csv.DictReader(f))
+        try:
+            if len(rows) != len(IDEAL) or {r["bond"] for r in rows} != set(IDEAL):
+                sys.exit(f"{path}: expected one row for each of the three backbone bonds")
+            name = rows[0]["run"]
+            structures = int(rows[0]["structures"])
+            if not name or name == "pooled" or name in runs or structures <= 0:
+                sys.exit(f"{path}: invalid or duplicate run {name!r}")
+            runs.add(name)
+            count += structures
+            for r in rows:
+                kind, size = r["bond"], int(r["bonds"])
+                fraction = float(r["broken"])
+                broken = round(size * fraction)
+                if (r["run"] != name or int(r["structures"]) != structures or size <= 0
+                        or not 0 <= fraction <= 1 or broken / size != fraction):
+                    sys.exit(f"{path}: inconsistent counts for {kind}")
+                # Recover the two sums in measure() from the population SD and
+                # mean. All-broken rows contribute only to the broken count.
+                v = total[kind]
+                v[3] += broken
+                n = size - broken
+                mean, sd = float(r["mean"]) - IDEAL[kind], float(r["sd"])
+                if not n and math.isnan(mean) and math.isnan(sd):
+                    continue
+                if not n or not (abs(mean) <= LIMIT + 1e-12 and 0 <= sd <= LIMIT + 1e-12):
+                    sys.exit(f"{path}: invalid mean or SD for {kind}")
+                v[0] += n
+                v[1] += n * mean
+                v[2] += n * (sd * sd + mean * mean)
+        except (KeyError, ValueError, TypeError, OverflowError) as exc:
+            sys.exit(f"{path}: invalid bond report ({exc})")
+    return summary("pooled", count, total)
 
 
 def main(argv):
     paths = [a for a in argv if not a.startswith("--")]
     out = next((a[6:] for a in argv if a.startswith("--csv=")), None)
-    if not paths or any(a.startswith("--") and not a.startswith("--csv=") for a in argv):
+    pooled = "--pool" in argv
+    if not paths or any(a.startswith("--") and a != "--pool" and not a.startswith("--csv=") for a in argv):
         sys.exit(__doc__)
     rows = []
     print(f"{'run':32s} {'files':>6s} {'bond':5s} {'bonds':>8s} {'mean A':>8s} {'SD A':>8s} {'off by >0.15 A':>15s}")
-    for p in paths:
-        got = measure(p)
+    if pooled and out and os.path.exists(out) and any(os.path.samefile(out, p) for p in paths):
+        sys.exit("choose a different --csv output to preserve the input reports")
+    reports = [("pooled", pool(paths))] if pooled else ((p, measure(p)) for p in paths)
+    for path, got in reports:
         if not got:
-            sys.exit(f"{p}: no predicted backbone found")
+            sys.exit(f"{path}: no predicted backbone found")
         for r in got:
             print(f"{r['run'][:32]:32s} {r['structures']:6d} {r['bond']:5s} {r['bonds']:8d} {r['mean']:8.4f} {r['sd']:8.4f} {100 * r['broken']:14.3f}%", flush=True)
         rows += got
