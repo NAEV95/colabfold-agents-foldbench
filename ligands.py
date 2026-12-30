@@ -100,11 +100,23 @@ def compare_pair(spec, ref, mode, wanted, different=False, read=top):
           + compare.absent(both, judged, extra, missing, "correct"))
     if read is all_samples:
         print(f"  all samples: {both} of {judged} reference ligand samples paired")
+    if not different:
+        # A gain and a loss on the same target cancel in every bootstrap draw.
+        gained = lost = 0
+        for a, b in zip(A, B):
+            for k, v in a.items():
+                before, after = success(v), k in b and success(b[k])
+                gained += after and not before
+                lost += before and not after
+        print(f"  successes gained: {gained}, lost: {lost}")
     for name, x, form in (("success", share, "+.1f"), ("lDDT-PLI", pli, "+.4f")):
         if not x[:, 0].sum():
             print(f"  {name:9s} no paired scores")
             continue
         lo, hi = compare.interval(x, np.random.default_rng(0))
+        # R10 and R13 distinguish an upper limit of exactly zero.
+        if name == "success" and 0 < abs(hi) < 0.05:
+            form = "+.4g"
         print(f"  {name:9s} {x[:, 1].sum() / x[:, 0].sum():{form}}  95% [{lo:{form}}, {hi:{form}}]" + ("  a loss" if hi < 0 else ""))
 
 
