@@ -12,8 +12,10 @@ Build it twice, in two folders, on the card itself: `bash build.sh af3` for the 
 | **R1** | H100 | one set of key tiles for each group of query tiles (NEON) | `--define=LF_FL_SEER_JOINT=1 --define=LF_FL16_SEER_NOPAIR=1` | `boltz2`, `rosettafold3` | first `--fp8`, then `--no-fp8` | `subset-850.txt` in 8 bits, `subset-961.txt` in 16 | 174 to 185 |
 | **R2** | H100 or H200 | sparse pair attention for Chai-1 (sacdallago's #1339) | `--define=LF_FL64_SEER=1` | `chai1` | `--no-fp8` | `subset-961.txt` | 170 to 181 |
 | **R3** | L40, L40S or RTX 6000 Ada | sparse pair attention on Ada (#1302) | `--define=LF_SPARSE_GRID80_WIDE_SM89=1` | `boltz2`, `rosettafold3` | `--no-fp8` | `subset-961.txt` | 156 to 161 |
+| **R4** | RTX 5090 or RTX PRO 6000 | sparse pair attention on RTX Blackwell (ramithuh's #1359) | `--define=LF_FL8_SP_SEER_SM12=1 --define=LF_GRID_F32_APPROX_SM12=0` | first `openbind0`, then `boltz2`, `rosettafold3` | `--fp8` | `subset-850.txt` | 174 to 185 |
 
-Below those lengths both builds give the same bytes, so the other FoldBench targets count as unchanged. R3 is the second half of a round
+Below those lengths both builds give the same bytes, so the other FoldBench targets count as unchanged. In R4 a target too large for the
+card fails on both sides and is left out of both: name it in the report. R3 is the second half of a round
 whose seeds 150 to 155 run on an L40S here, from an earlier commit in both arms; all twelve seeds are judged together.
 
 ## Fold
@@ -41,7 +43,7 @@ Each model, and each mode, for itself. It passes if all three hold, with the tar
 2. on the folded targets alone: the mean change is above −0.02 and its interval not entirely below 0;
 3. ligand success on them, for the top sample and (where the model draws five) over all samples: not entirely below 0.
 
-A miss gets one second round of twelve fresh seeds (R1 186 to 197, R2 182 to 193, R3 162 to 173), all seeds pooled and both rounds
+A miss gets one second round of twelve fresh seeds (R1 and R4 186 to 197, R2 182 to 193, R3 162 to 173), all seeds pooled and both rounds
 also reported apart. The share of acceptable interfaces, failed targets and bond lengths are reported beside and decide nothing.
 
 ## Report
