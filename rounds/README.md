@@ -7,18 +7,20 @@ All use colabfold-cuda [`41f3cd07`](https://github.com/sokrypton/colabfold-cuda/
 Build it twice, in two folders, on the card itself: `bash build.sh af3` for the baseline **o**, and the same with the round's
 `--define`s for the arm **n**.
 
-| round | card | what it tests | arm **n** | models | mode | targets | seeds |
+| round | card | what it tests | arm **n** | models | mode, always with `--approx=2` | targets | seeds |
 |---|---|---|---|---|---|---|---|
-| **R1** | H100 | one set of key tiles for each group of query tiles (NEON) | `--define=LF_FL_SEER_JOINT=1 --define=LF_FL16_SEER_NOPAIR=1` | `boltz2`, `rosettafold3` | first `--fp8`, then `--no-fp8` | `subset-850.txt` in 8 bits, `subset-961.txt` in 16 | 174 to 185 |
-| **R2** | H100 or H200 | sparse pair attention for Chai-1 (sacdallago's #1339) | `--define=LF_FL64_SEER=1` | `chai1` | `--no-fp8` | `subset-961.txt` | 170 to 181 |
-| **R3** | L40, L40S or RTX 6000 Ada | sparse pair attention on Ada (#1302) | `--define=LF_SPARSE_GRID80_WIDE_SM89=1` | `boltz2`, `rosettafold3` | `--no-fp8` | `subset-961.txt` | 156 to 161 |
-| **R4** | RTX 5090 or RTX PRO 6000 | sparse pair attention on RTX Blackwell (ramithuh's #1359) | `--define=LF_FL8_SP_SEER_SM12=1 --define=LF_GRID_F32_APPROX_SM12=0` | first `openbind0`, then `boltz2`, `rosettafold3` | `--fp8` | `subset-850.txt` | 174 to 185 |
+| **R1** | H100 | one set of key tiles for each group of query tiles (NEON) | `--define=LF_FL_SEER_JOINT=1 --define=LF_FL16_SEER_NOPAIR=1` | `boltz2`, `rosettafold3` | first `--fp8 --approx=2`, then `--no-fp8 --approx=2` | `subset-850.txt` in 8 bits, `subset-961.txt` in 16 | 174 to 185 |
+| **R2** | H100 or H200 | sparse pair attention for Chai-1 (sacdallago's #1339) | `--define=LF_FL64_SEER=1` | `chai1` | `--no-fp8 --approx=2` | `subset-961.txt` | 170 to 181 |
+| **R3** | L40, L40S or RTX 6000 Ada | sparse pair attention on Ada (#1302) | `--define=LF_SPARSE_GRID80_WIDE_SM89=1` | `boltz2`, `rosettafold3` | `--no-fp8 --approx=2` | `subset-961.txt` | 156 to 161 |
+| **R4** | RTX 5090 or RTX PRO 6000 | sparse pair attention on RTX Blackwell (ramithuh's #1359) | `--define=LF_FL8_SP_SEER_SM12=1 --define=LF_GRID_F32_APPROX_SM12=0` | first `openbind0`, then `boltz2`, `rosettafold3` | `--fp8 --approx=2` | `subset-850.txt` | 174 to 185 |
 
 Below those lengths both builds give the same bytes, so the other FoldBench targets count as unchanged. In R4 a target too large for the
 card fails on both sides and is left out of both: name it in the report. R3 is the second half of a round
 whose seeds 150 to 155 run on an L40S here, from an earlier commit in both arms; all twelve seeds are judged together.
 
 ## Fold
+
+**`--approx=2` and `--settings=--defaults` belong to every run of every round.** Without `--approx=2` the switches do nothing.
 
 Both arms on the same kind of card, every seed in both. For example R1, Boltz-2, 8-bit:
 
