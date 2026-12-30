@@ -142,7 +142,9 @@ class ScoreSafetyTests(unittest.TestCase):
 
     def test_incomplete_ranking_table_cannot_change_the_top_sample(self):
         header = "seed,sample,ranking_score\n"
-        for text in ("", header, header + "42,0,0.1\n42,1", "seed,sample\n42,0\n"):
+        first = header + "42,0,0.1\n"
+        for text in ("", header, "seed,sample\n42,0\n", first + "42,1", first + "42,1,",
+                     first + "42,1,   ", first + "42,,0.9", first + "   ,1,0.9"):
             with self.subTest(text=text), tempfile.TemporaryDirectory() as td:
                 run, cmd, env = self._setup_fixture(Path(td), seeds="42")
                 pred = run / "pred" / "T1"
