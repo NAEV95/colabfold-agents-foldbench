@@ -25,10 +25,12 @@ def main(argv=None):
     ap.add_argument("--msa-server", default="")
     args = ap.parse_args(argv)
 
+    with open(args.subset) as f:
+        targets = list(dict.fromkeys(t for t in f.read().split() if t))
+    if not targets:
+        sys.exit(f"{args.subset}: no targets in subset")
     os.makedirs(os.path.join(args.data, "msa"), exist_ok=True)
     os.makedirs(os.path.join(args.data, "inputs"), exist_ok=True)
-    with open(args.subset) as f:
-        targets = [t for t in f.read().split() if t]
     failed = []
     for n, pdb_id in enumerate(targets, 1):
         out = os.path.join(args.data, "inputs", f"{pdb_id}.json")

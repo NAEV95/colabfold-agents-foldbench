@@ -109,6 +109,36 @@ class MsaSafetyTests(unittest.TestCase):
             self.assertEqual(out["sequences"][0]["protein"]["unpairedMsa"], ">q\nACDE\n")
             self.assertEqual(out["sequences"][1]["protein"]["unpairedMsa"], ">q\nFGHI\n")
 
+    def test_empty_subset_fails_before_mkdir_and_duplicates_are_deduped(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            empty_sub = root / "empty.txt"
+            empty_sub.write_text("  \n\t\n", encoding="utf-8")
+            data_dir = root / "fresh_data"
+            with self.assertRaises(SystemExit) as cm:
+                msa.main([f"--data={data_dir}", f"--subset={empty_sub}", "--msa-search=fake-msa"])
+            self.assertNotEqual(cm.exception.code, 0)
+            self.assertFalse(data_dir.exists(), "empty subset must not create msa/inputs directories")
+
+            # Duplicate target IDs in subset must invoke msa-search only once.
+            (data_dir / "jobs").mkdir(parents=True)
+            (data_dir / "jobs" / "T1.json").write_text(
+                json.dumps({"sequences": [{"protein": {"id": "A", "sequence": "ACDE"}}]}),
+                encoding="utf-8",
+            )
+            dup_sub = root / "dup.txt"
+            dup_sub.write_text("T1\nT1\n", encoding="utf-8")
+            calls = []
+            def fake_fail(cmd, **kw):
+                calls.append(cmd)
+                return subprocess.CompletedProcess(cmd, 1, "", "boom")
+            with mock.patch.object(msa.subprocess, "run", side_effect=fake_fail), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(SystemExit) as cm2:
+                    msa.main([f"--data={data_dir}", f"--subset={dup_sub}", "--msa-search=fake-msa"])
+            self.assertEqual(cm2.exception.code, 1)
+            self.assertEqual(len(calls), 1, "duplicate subset ID must not search MMseqs2 twice")
+
 
 if __name__ == "__main__":
     unittest.main()
