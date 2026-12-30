@@ -70,6 +70,7 @@ class DifferentSeedsDenominatorTests(unittest.TestCase):
             r1 = _make_run(root / "r1", 1, [("a", "0.8")], [("a", "1.0", "0.9")])
             r2 = _make_run(root / "r2", 2, [("a", "")], [("a", "", "")])
             ligands.compare_pair("self", [r1, r2], [r1, r2], {"a"}, different=True)
+            self.assertNotIn("successes gained", said.getvalue())
             out = said.getvalue()
             self.assertIn("success 50.0% in the reference, 50.0% in the mode", out)
             self.assertIn("+0.0  95% [+0.0, +0.0]", out)
@@ -175,6 +176,29 @@ class LigandsTopValidationTests(unittest.TestCase):
         header = "pdb_id,native_chain_id_1,native_chain_id_2,ligand_id,seed,sample,rmsd,lddt-pli\n"
         (run / "raw/interface_protein_ligand_ost.csv").write_text(header + "".join(ligand_rows))
 
+    def test_success_changes_before_target_averaging(self):
+        with tempfile.TemporaryDirectory() as path:
+            a, b = Path(path) / "ref", Path(path) / "mode"
+            for folder, values in ((a, (1, 3)), (b, (3, 1))):
+                self._setup_run(folder, [f"a,A,B,X,1,{i},{r},0.9\n" for i, r in enumerate(values)])
+                (folder / "run.json").write_text(json.dumps({"targets": ["a"], "seeds": [1]}))
+            with contextlib.redirect_stdout(io.StringIO()) as said:
+                ligands.compare_pair("swap", [str(a)], [str(b)], {"a"}, read=ligands.all_samples)
+            self.assertIn("+0.0  95% [+0.0, +0.0]", said.getvalue())
+            self.assertIn("successes gained: 1, lost: 1", said.getvalue())
+            with contextlib.redirect_stdout(io.StringIO()) as said:
+                ligands.compare_pair("same", [str(a)], [str(a)], {"a"})
+            self.assertIn("successes gained: 0, lost: 0", said.getvalue())
+
+    def test_small_positive_upper_limit_does_not_print_as_zero(self):
+        with tempfile.TemporaryDirectory() as path, contextlib.redirect_stdout(io.StringIO()) as said:
+            ref = _make_run(Path(path) / "ref", 1, [("a", "0.5")], [("a", 3, 0.9)])
+            mode = _make_run(Path(path) / "mode", 1, [("a", "0.5")], [("a", 1, 0.9)])
+            def scores(run, wanted):
+                return {("a", i): (1 if run == mode and i == 0 else 3, 0.9) for i in range(2001)}
+            ligands.compare_pair("small", [ref], [mode], {"a"}, read=scores)
+            self.assertIn("+0.04998", said.getvalue())
+
     def test_all_samples_matches_listed_ids_and_resamples_targets(self):
         with tempfile.TemporaryDirectory() as path:
             a, b = Path(path) / "ref", Path(path) / "mode"
@@ -189,6 +213,7 @@ class LigandsTopValidationTests(unittest.TestCase):
             result = subprocess.run(cmd, cwd=path, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("1 of 2 reference ligand samples paired", result.stdout)
+            self.assertIn("successes gained: 0, lost: 1", result.stdout)
             self.assertIn("-50.0  95% [-50.0, -50.0]", result.stdout)
 
             self._setup_run(b, [top, second, "a,A,B,X,1,1,3,0.9\n"])
