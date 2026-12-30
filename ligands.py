@@ -114,10 +114,13 @@ def compare_pair(spec, ref, mode, wanted, different=False, read=top):
             print(f"  {name:9s} no paired scores")
             continue
         lo, hi = compare.interval(x, np.random.default_rng(0))
-        # R10 and R13 distinguish an upper limit of exactly zero.
         if name == "success" and 0 < abs(hi) < 0.05:
             form = "+.4g"
-        print(f"  {name:9s} {x[:, 1].sum() / x[:, 0].sum():{form}}  95% [{lo:{form}}, {hi:{form}}]" + ("  a loss" if hi < 0 else ""))
+        # R10 and R13 need the unrounded upper limit near zero.
+        upper = f"{hi:{form}}"
+        if name == "success" and min(abs(lo), abs(hi)) < 0.05:
+            upper = f"{float(hi):+}"
+        print(f"  {name:9s} {x[:, 1].sum() / x[:, 0].sum():{form}}  95% [{lo:{form}}, {upper}]" + ("  a loss" if hi < 0 else ""))
 
 
 if __name__ == "__main__":
