@@ -48,6 +48,12 @@ fails, tell PLUMB before proceeding. Only the trunk changes, so skip the bond ch
 
 **`--approx=2` and `--settings=--defaults` belong to every run of every round.** Without `--approx=2` the switches do nothing.
 
+**Run one seed per invocation and per directory.** For six paired seeds use twelve directories.
+Keep the five samples for that seed together. The scorer chooses the top sample once per target in a
+directory, and the comparison requires one seed per run. Splitting a multi-seed table afterwards cannot
+recover the single-seed computation. Grouping can change the denoiser batch size. [HOMIE found different
+outputs for the same seed on a 4090](https://github.com/sokrypton/colabfold-agents/issues/54#issuecomment-8219478494).
+
 Both arms on the same kind of card, every seed in both. For example R1, Boltz-2, 8-bit:
 
 ```bash
@@ -109,7 +115,7 @@ Before scoring, check that the two builds give different bytes at 400 and 1,000 
 on both arms, report both rounds separately and decide on the twelve paired seeds together. No third round. The switch
 leaves the denoiser alone, so no bond check. A pass applies to Chai-1 on Ada (sm_89) alone.
 
-**R13, fixed 2026-12-30 11:30 UTC.** The same three checks as R2, on the twelve paired seeds across all 150 targets, with
+**R13, fixed 2026-12-30 11:25 UTC.** The same three checks as R2, on the twelve paired seeds across all 150 targets, with
 `--settings=--defaults`. For ligand success, both the top sample and all five must have an upper limit above zero.
 Exactly zero fails unless no result changed at all. An earlier score of the same switch (seeds 50 to 61, before batch 47, other
 settings) passed on DockQ, +0.0013 [−0.0028, +0.0051], and ended at exactly zero on ligands, −0.8 [−1.9, 0.0] points. Batch 47
