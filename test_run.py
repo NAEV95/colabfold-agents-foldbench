@@ -1,4 +1,5 @@
 """A completed score must describe the current predictions and target list."""
+import csv
 import io
 import json
 from pathlib import Path
@@ -18,6 +19,31 @@ class ResumeTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
+
+    def test_rebuild_during_a_fold_stops_the_run(self):
+        folder = self.root / "folds"
+        binary = self.root / "cf-af3"
+        binary.write_text("A")
+        subset = self.root / "subset.txt"
+        subset.write_text("T1\nT2\n")
+        (self.root / "manifest.csv").write_text("pdb_id,tokens\nT1,10\nT2,20\n")
+        args = [f"--data={self.root}", f"--subset={subset}", f"--run={folder}", f"--binary={binary}", "--model=x"]
+
+        def rebuild(cmd, **kwargs):
+            out = Path(next(arg[6:] for arg in cmd if arg.startswith("--out=")))
+            out.write_text("fold")
+            new = self.root / "new"
+            new.write_text("B")
+            new.replace(binary)
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        with mock.patch.object(run, "_sh", return_value=None), \
+             mock.patch.object(run.subprocess, "run", side_effect=rebuild) as fold, \
+             self.assertRaisesRegex(SystemExit, "binary changed"):
+            run.main(args)
+        fold.assert_called_once()
+        with (folder / "status.csv").open(newline="") as f:
+            self.assertEqual([(r["pdb_id"], r["exit"]) for r in csv.DictReader(f)], [("T1", "binary-changed")])
 
     def test_retry_or_extension_invalidates_the_old_evaluation(self):
         folder = self.root / "folds"
