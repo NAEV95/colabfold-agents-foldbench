@@ -24,14 +24,23 @@ def evaluator(checkout, ost):
     executable = Path(ost).resolve() / "ost"
     if not executable.is_file():
         raise ValueError(f"{executable}: --ost needs the bin directory containing OpenStructure 2.8.0")
+    pre_mods = {k: v for k, v in sys.modules.items() if k == "evaluation" or k.startswith("evaluation.")}
+    def restore_mods():
+        for k in list(sys.modules):
+            if (k == "evaluation" or k.startswith("evaluation.")) and k not in pre_mods:
+                del sys.modules[k]
+        sys.modules.update(pre_mods)
+
     sys.path.insert(0, str(root))
     try:
         module = importlib.import_module("evaluation.eval_by_ost")
     except ModuleNotFoundError as exc:
+        restore_mods()
         raise ValueError(f"FoldBench dependency {exc.name} missing. Use the scorer Python environment.") from exc
     finally:
         sys.path.pop(0)
     if Path(module.__file__).resolve() != source or "ligand_success" not in getattr(module, "OST_METRICS", {}).get("ligand", ()):
+        restore_mods()
         raise ValueError(f"{root}: need FoldBench v1.1 with joint ligand success")
     os.environ["FOLDBENCH_OST"] = str(executable)
     return module
@@ -72,7 +81,7 @@ class Joint:
                 key = tuple(row[name] for name in ("pdb_id", "native_chain_id_1", "native_chain_id_2", "ligand_id"))
                 self.sites.setdefault(key[0], []).append(key)
 
-    def top(self, run, wanted):
+    def top(self, run, wanted=None):
         ev = Path(run) / "eval"
         with (ev / "run/prediction_reference.csv").open(newline="") as f:
             best, _ = top_samples(pool.selected(csv.DictReader(f), wanted))
@@ -80,7 +89,7 @@ class Joint:
         total = 0
         with TemporaryDirectory() as work:
             for target, sites in self.sites.items():
-                if target not in wanted:
+                if wanted is not None and target not in wanted:
                     continue
                 total += len(sites)
                 if target not in best:

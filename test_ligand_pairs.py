@@ -119,6 +119,50 @@ class LigandPairTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "FoldBench v1.1"):
             ligand_pairs.evaluator(self.root, self.root)
 
+    def test_failed_old_checkout_does_not_poison_valid_v11_evaluator(self):
+        ost_dir = self.root / "ost_bin"
+        ost_dir.mkdir()
+        (ost_dir / "ost").write_text("", encoding="utf-8")
+        old_fb = self.root / "fb_v10"
+        (old_fb / "evaluation").mkdir(parents=True)
+        (old_fb / "evaluation" / "__init__.py").write_text("", encoding="utf-8")
+        (old_fb / "evaluation" / "eval_by_ost.py").write_text("OST_METRICS = {'ligand': ('rmsd',)}\n", encoding="utf-8")
+        new_fb = self.root / "fb_v11"
+        (new_fb / "evaluation").mkdir(parents=True)
+        (new_fb / "evaluation" / "__init__.py").write_text("", encoding="utf-8")
+        (new_fb / "evaluation" / "eval_by_ost.py").write_text(
+            "OST_METRICS = {'ligand': ('rmsd', 'ligand_success')}\n", encoding="utf-8"
+        )
+        import sys
+        pre = {k: v for k, v in sys.modules.items() if k == "evaluation" or k.startswith("evaluation.")}
+        try:
+            with self.assertRaisesRegex(ValueError, "FoldBench v1.1"):
+                ligand_pairs.evaluator(old_fb, ost_dir)
+            mod = ligand_pairs.evaluator(new_fb, ost_dir)
+            self.assertEqual(Path(mod.__file__).resolve(), (new_fb / "evaluation/eval_by_ost.py").resolve())
+        finally:
+            for k in list(sys.modules):
+                if (k == "evaluation" or k.startswith("evaluation.")) and k not in pre:
+                    del sys.modules[k]
+            sys.modules.update(pre)
+
+    def test_joint_top_accepts_wanted_none(self):
+        obj = ligand_pairs.Joint.__new__(ligand_pairs.Joint)
+        obj.module, obj.truth, obj.sites = self.module, self.root, {"case": [self.site]}
+        ev = self.root / "eval"
+        (ev / "run").mkdir(parents=True)
+        (ev / "post").mkdir()
+        with (ev / "run/prediction_reference.csv").open("w", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["pdb_id", "seed", "sample", "ranking_score", "prediction_path"])
+            w.writerow(["case", 1, 0, 0.9, "p.cif"])
+        (obj.truth / "case.cif").touch()
+        (ev / "post/case_seed1_sample0.cif").touch()
+        self.module.get_ligand_value.return_value = (1.2, None, 0.9, 1)
+        with contextlib.redirect_stderr(io.StringIO()):
+            scores = obj.top(self.root, None)
+        self.assertEqual(scores, {self.site: (1.2, 0.9, 1)})
+
 
 if __name__ == "__main__":
     unittest.main()
