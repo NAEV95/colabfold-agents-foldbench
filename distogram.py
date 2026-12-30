@@ -68,14 +68,22 @@ def distance(a, b):
     return float(0.5 * total / (a.size // a.shape[-1]))
 
 
+def _safe_exp(x):
+    try:
+        return math.exp(x)
+    except OverflowError:
+        return float("inf")
+
+
 def summary(values, base):
     """Geometric mean of values/base over the targets, with a 95% interval (normal, on the logarithms)."""
-    q = [math.log(values[t] / base[t]) for t in values if t in base and values[t] > 0 and base[t] > 0]
+    q = [math.log(values[t]) - math.log(base[t]) for t in values
+         if t in base and math.isfinite(values[t]) and math.isfinite(base[t]) and values[t] > 0 and base[t] > 0]
     if len(q) < 2:
         return None
     m = sum(q) / len(q)
     s = 1.96 * math.sqrt(sum((x - m) ** 2 for x in q) / (len(q) - 1) / len(q))
-    return math.exp(m), math.exp(m - s), math.exp(m + s), len(q)
+    return _safe_exp(m), _safe_exp(m - s), _safe_exp(m + s), len(q)
 
 
 def close_maps(maps):

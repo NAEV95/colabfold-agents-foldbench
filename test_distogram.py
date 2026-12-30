@@ -246,6 +246,17 @@ class RetryWarning(unittest.TestCase):
                 dg.main(argv)
             self.assertEqual(cm.exception.code, 2)
 
+    def test_summary_skips_nonfinite_and_handles_extreme_finite_ratios(self):
+        # Non-finite values (inf) must be excluded rather than producing (inf, nan, nan, n).
+        self.assertIsNone(dg.summary({"a": float("inf"), "b": 2.0}, {"a": 1.0, "b": 1.0}))
+        # Extreme finite positive ratios must not underflow values[t] / base[t] to 0.0 -> ValueError.
+        res = dg.summary({"a": 1e-300, "b": 1e300}, {"a": 1e300, "b": 1e-300})
+        self.assertIsNotNone(res)
+        gmean, lo, hi, n = res
+        self.assertEqual(n, 2)
+        self.assertAlmostEqual(gmean, 1.0, places=6)
+        self.assertTrue(lo <= gmean <= hi)
+
 
 if __name__ == "__main__":
     unittest.main()
