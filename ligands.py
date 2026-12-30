@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Small molecules: a mode or a build against its reference, from scored runs (score.py). DockQ does not cover them.
 
-    python3 ligands.py [--subset=<file>] [--different-seeds] <reference run>[,<run>...]:<mode run>[,<run>...] [...]
+    python3 ligands.py [--subset=<file>] [--different-seeds | --all-samples] <reference run>[,<run>...]:<mode run>[,<run>...] [...]
+
+Use --all-samples for the rounds' second ligand comparison. Match every scored reference sample by
+seed and sample number, keeping samples together when resampling targets. Requires paired seeds and saved tables.
 
 Use --joint=<trusted FoldBench v1.1 checkout> to rescore both sides from the selected structures,
 with optional --truth=<reference directory> and --ost=<bin directory>. Without --joint the
 comparison uses the historical independent assignments from the original kit's tables.
 
-The pairs, seeds and options are compare.py's. For the ligands of the top-ranked sample of each target:
+By default, compare the ligands of the top-ranked sample of each target:
 
   success    the change in the share placed correctly (FoldBench's rule: RMSD below 2 A and lDDT-PLI above 0.8), in points
   lDDT-PLI   the change in its mean
@@ -42,22 +45,41 @@ def success(v):
 
 def top(run, wanted=None):
     """(target, chain, chain, ligand) -> (RMSD, lDDT-PLI) in the sample ranked first of the target"""
+    return _scores(run, wanted, False)
+
+
+def all_samples(run, wanted=None):
+    return _scores(run, wanted, True)
+
+
+def _scores(run, wanted, every):
     with open(os.path.join(run, "eval/run/prediction_reference.csv"), newline="") as f:
-        best, _ = top_samples(pool.selected(csv.DictReader(f), wanted))
+        rows = pool.selected(csv.DictReader(f), wanted)
+        if every:
+            selected = {}
+            for r in rows:
+                selected.setdefault(r["pdb_id"], set()).add(sample_id(r))
+        else:
+            best, _ = top_samples(rows)
+            selected = {target: {sample} for target, sample in best.items()}
     seen = {}
     with open(os.path.join(run, "eval/run/raw/interface_protein_ligand_ost.csv"), newline="") as f:
         raw = csv.DictReader(f)
         if "ligand_success" in (raw.fieldnames or []):
             raise ValueError(f"{run}: joint success column in a legacy comparison. Use --joint for both sides.")
         for r in pool.selected(raw, wanted):
-            if r["pdb_id"] not in best or sample_id(r) != best[r["pdb_id"]]: continue
+            if r["pdb_id"] not in selected: continue
+            sample = sample_id(r)
+            if sample not in selected[r["pdb_id"]]: continue
             try: v = float(r["rmsd"]), float(r["lddt-pli"])
             except (TypeError, ValueError): v = None
             if v is not None and not (all(map(math.isfinite, v)) and v[0] >= 0 and 0 <= v[1] <= 1):
                 v = None
             k = (r["pdb_id"], r["native_chain_id_1"], r["native_chain_id_2"], r["ligand_id"])
+            if every:
+                k += sample
             if k in seen and seen[k] != v:
-                raise ValueError(f"{run}: conflicting ligand scores for {k} in top sample {best[k[0]]}")
+                raise ValueError(f"{run}: conflicting ligand scores for {k} in sample {sample}")
             seen[k] = v
     return {k: v for k, v in seen.items() if v is not None}
 
@@ -76,6 +98,8 @@ def compare_pair(spec, ref, mode, wanted, different=False, read=top):
     print(f"{os.path.basename(os.path.normpath(mode[0]))}: {len(ref)} seeds{f' against {len(mode)}' if different else ''}, {len(share)} targets; "
           f"success {rates[0]:.1f}% in the reference, {rates[1]:.1f}% in the mode"
           + compare.absent(both, judged, extra, missing, "correct"))
+    if read is all_samples:
+        print(f"  all samples: {both} of {judged} reference ligand samples paired")
     for name, x, form in (("success", share, "+.1f"), ("lDDT-PLI", pli, "+.4f")):
         if not x[:, 0].sum():
             print(f"  {name:9s} no paired scores")
@@ -89,11 +113,14 @@ if __name__ == "__main__":
         sys.exit(__doc__)
     try:
         parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+        parser.add_argument("--all-samples", action="store_true")
         parser.add_argument("--joint", metavar="CHECKOUT")
         parser.add_argument("--ost")
         parser.add_argument("--truth")
         opts, rest = parser.parse_known_args()
         specs, wanted, different = compare.options(rest)
+        if opts.all_samples and (different or opts.joint is not None):
+            raise ValueError("--all-samples requires paired seeds and cannot be combined with --joint")
         pairs = pool.checked_pairs(specs, wanted, not different)
         if opts.joint is not None:
             if not opts.joint.strip():
@@ -109,7 +136,7 @@ if __name__ == "__main__":
         else:
             if opts.ost is not None or opts.truth is not None:
                 raise ValueError("--ost and --truth require --joint")
-            read = top
+            read = all_samples if opts.all_samples else top
             print("Legacy ligand scores. RMSD and lDDT-PLI may refer to different copies. "
                   "Use --joint for a same-copy comparison.", file=sys.stderr)
         for args in pairs:

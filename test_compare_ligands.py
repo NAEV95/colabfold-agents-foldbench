@@ -5,6 +5,8 @@ import io
 import json
 import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -172,6 +174,26 @@ class LigandsTopValidationTests(unittest.TestCase):
         )
         header = "pdb_id,native_chain_id_1,native_chain_id_2,ligand_id,seed,sample,rmsd,lddt-pli\n"
         (run / "raw/interface_protein_ligand_ost.csv").write_text(header + "".join(ligand_rows))
+
+    def test_all_samples_matches_listed_ids_and_resamples_targets(self):
+        with tempfile.TemporaryDirectory() as path:
+            a, b = Path(path) / "ref", Path(path) / "mode"
+            top = "a,A,B,X,1,0,1,0.9\n"
+            second = "a,A,B,X,1,1,1,0.9\n"
+            self._setup_run(a, [second, top, second])
+            self._setup_run(b, [top, "a,A,B,X,1,2,1,0.9\n"])
+            self.assertEqual(ligands.top(a), ligands.top(b))
+            for run in (a, b):
+                (run / "run.json").write_text(json.dumps({"targets": ["a"], "seeds": [1]}))
+            cmd = [sys.executable, str(Path(ligands.__file__).resolve()), "--all-samples", "ref:mode"]
+            result = subprocess.run(cmd, cwd=path, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("1 of 2 reference ligand samples paired", result.stdout)
+            self.assertIn("-50.0  95% [-50.0, -50.0]", result.stdout)
+
+            self._setup_run(b, [top, second, "a,A,B,X,1,1,3,0.9\n"])
+            with self.assertRaisesRegex(ValueError, "conflicting ligand scores"):
+                ligands.all_samples(b)
 
     def test_rejects_out_of_range_metrics_and_accepts_boundaries(self):
         with tempfile.TemporaryDirectory() as path:
