@@ -34,8 +34,10 @@ def group(hits, seeds):
 
 def main():
     runs = sorted(glob.glob(os.path.join(HERE, "reference/stock-*-s*")))
-    asked = set(json.load(open(os.path.join(runs[0], "run.json")))["targets"])
-    about = {r["pdb_id"]: r for r in csv.DictReader(open(os.path.join(HERE, "manifest.csv")))}
+    with open(os.path.join(runs[0], "run.json")) as rf:
+        asked = set(json.load(rf)["targets"])
+    with open(os.path.join(HERE, "manifest.csv")) as mf:
+        about = {r["pdb_id"]: r for r in csv.DictReader(mf)}
     out = []
     for score, top, hit, kinds in (("dockq", lambda r: pool.top(r), lambda v: v >= pool.CUT, KINDS),
                                    ("ligand", ligands.top, ligands.success, ("interface_protein_ligand",))):
@@ -50,7 +52,8 @@ def main():
             v = seeds.get(t, [])
             out.append(dict(score=score, target=t, kind=" ".join(k.replace("interface_", "") for k in kind), tokens=int(about[t]["model_tokens"]),
                             seeds=len(v), hits=sum(map(all, v)), interfaces=max(map(len, v), default=0),
-                            interface_hits=sum(map(sum, v)), interface_scores=sum(map(len, v)), group=group(sum(map(all, v)), len(v))))
+                            interface_hits=sum(map(sum, v)), interface_scores=sum(map(len, v)),
+                            group=(group(sum(map(all, v)), len(runs)) if v else "unscored")))
     with open(os.path.join(HERE, "groups.csv"), "w", newline="") as f:
         w = csv.DictWriter(f, list(out[0]), lineterminator="\n"); w.writeheader(); w.writerows(out)
     quick = []
