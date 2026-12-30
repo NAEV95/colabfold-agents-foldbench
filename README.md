@@ -144,8 +144,12 @@ copies are not penalised. A valid interface that the experiment does not show st
 
 `scorer/py/bin/python pool.py <reference>:<mode> …` pools the share over several models.
 
-**Different seeds on the two sides?** Add `--different-seeds`. Each interface is reduced to one mean per side, over that side's own
-seeds, before the targets are compared. For scale, stock against itself, seeds 44 to 49 against 50 to 55, gives +0.0023 [−0.0080,
+**Different seeds on the two sides?** Add `--different-seeds`. Each interface scored by at least one reference seed counts
+once. The share acceptable uses all seeds on each side. If one of two reference seeds passes and the other has no score,
+the reference share is 50%. The same rule applies to the mode and to ligand success. Mean DockQ and mean lDDT-PLI use
+available scores and require at least one score on each side for the interface or ligand.
+
+For scale, stock against itself, seeds 44 to 49 against 50 to 55, gives +0.0023 [−0.0080,
 +0.0141] on mean DockQ and −1.52 points [−3.28, 0.00] on the share: identical code can miss the share limit. The same seeds on both
 sides remain the more precise test.
 

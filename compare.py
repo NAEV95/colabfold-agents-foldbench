@@ -14,9 +14,9 @@ those the reference scored: one the mode has no score for counts as not acceptab
 mode scored is left out. Both counts are printed.
 The two sides must have been asked for the same targets. To compare fewer, as after a run of subset-smoke.txt, name the list
 with --subset: both sides are held to it, and a target of the list without a score still counts against the mode.
-With --different-seeds the two sides may hold different seeds, and different numbers of them. Each interface is then reduced
-to one mean DockQ and one share of seeds at 0.23 or better on each side, over that side's own seeds, and the interfaces are
-compared; the targets are resampled as above. A seed of the mode without a score for an interface counts as not acceptable.
+With --different-seeds the two sides may use different seeds and different numbers of them. For each interface scored by at
+least one reference seed, the share at 0.23 or better counts all seeds on each side. A missing score counts as a miss on
+either side. Mean DockQ uses the available scores and requires at least one on each side. Targets are resampled as above.
 It is less precise than the same seeds on both sides, so use it when the reference cannot be folded again.
 Exit status 0 when every model is within both limits. ligands.py compares small molecules, which DockQ does not cover."""
 import os

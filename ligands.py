@@ -13,7 +13,10 @@ The pairs, seeds and options are compare.py's. For the ligands of the top-ranked
   lDDT-PLI   the change in its mean
 
 with 95% intervals from 20,000 resamples of the targets. There are only 31 such targets, so the intervals are wide: use six
-seeds or more. There is no pass or fail here. An interval entirely below zero is a loss to look into."""
+seeds or more. There is no pass or fail here. An interval entirely below zero is a loss to look into.
+
+With --different-seeds, each ligand scored by at least one reference seed counts once. Success uses all seeds on each side,
+so a missing verdict counts as a miss on either side. Mean lDDT-PLI uses available scores and requires one on each side."""
 import argparse
 import csv
 import math
