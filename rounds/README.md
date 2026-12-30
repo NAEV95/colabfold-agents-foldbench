@@ -11,16 +11,21 @@ Build it twice, in two folders, on the card itself: `bash build.sh af3` for the 
 |---|---|---|---|---|---|---|---|
 | **R1** | H100 | one set of key tiles for each group of query tiles (NEON) | `--define=LF_FL_SEER_JOINT=1 --define=LF_FL16_SEER_NOPAIR=1` | `boltz2`, `rosettafold3` | first `--fp8 --approx=2`, then `--no-fp8 --approx=2` | `subset-850.txt` in 8 bits, `subset-961.txt` in 16 | 174 to 185 |
 | **R2** | H100 or H200 | sparse pair attention for Chai-1 (sacdallago's #1339) | `--define=LF_FL64_SEER=1` | `chai1` | `--no-fp8 --approx=2` | `subset-961.txt` | 170 to 181 |
-| **R3** | L40, L40S or RTX 6000 Ada | sparse pair attention on Ada (#1302) | `--define=LF_SPARSE_GRID80_WIDE_SM89=1` | `boltz2`, `rosettafold3` | `--no-fp8 --approx=2` | `subset-961.txt` | 156 to 161 |
+| **R3**, done: both models pass | L40, L40S or RTX 6000 Ada | sparse pair attention on Ada (#1302) | `--define=LF_SPARSE_GRID80_WIDE_SM89=1` | `boltz2`, `rosettafold3` | `--no-fp8 --approx=2` | `subset-961.txt` | 156 to 161 |
 | **R4** | RTX 5090 or RTX PRO 6000 | sparse pair attention on RTX Blackwell (ramithuh's #1359) | `--define=LF_FL8_SP_SEER_SM12=1 --define=LF_GRID_F32_APPROX_SM12=0` | first `openbind0`, then `boltz2`, `rosettafold3` | `--fp8 --approx=2` | `subset-961.txt` | 174 to 185 |
 | **R5** | RTX PRO 6000 or RTX 5090 | the pair transition with 16-bit sums (ramithuh's #1145, Azuromalachite's #1400) | `--define=LF_TRANSDOWN_H16_C384_SM12=1 --define=LF_TRANSUP_H16_SM12=1`, both arms from [`58750fd2`](https://github.com/sokrypton/colabfold-cuda/commit/58750fd2) (branch `next`) | first `opendde`, then `mol1` | first `--fp8 --approx=2`, for Mol-1 also `--no-fp8 --approx=2` | `subset.txt`, all 150 | 90 to 95 |
 | **R6** | V100 | native attention kernels for 32 and 48 channels a head (ChocoParrot's #1408 and #1372) | `--define=LF_TRI_NATIVE32=1 --define=LF_DIFF_NATIVE48=1`, both arms from [`dc3c0dac`](https://github.com/sokrypton/colabfold-cuda/commit/dc3c0dac) (batch 43) | first `openbind0`, then `boltz2` | `--no-fp8 --approx=2` | `subset.txt`, all 150 | 710 to 715 |
+| **R7** | L40, L40S or RTX 6000 Ada | sparse pair attention for OpenBind-0 on Ada (rdk's #1415) | `--define=LF_SEER_SM89=1 --define=LF_SEER_SM89_WIDE=1 --define=LF_SEER_SM89_FUSE_GIN=1`, both arms from [`1814b71a`](https://github.com/sokrypton/colabfold-cuda/commit/1814b71a1) (batch 44) | `openbind0` | `--fp8 --approx=2` | `subset-850.txt` | 202 to 207 |
 
-R5 and R6 act at every length, so they fold everything, and points 1 and 2 of the rule are one. Of R1 to R4: below their lengths both builds give the same bytes, so the other FoldBench targets count as unchanged. That holds for R1 and R2 as built. The arms of R3 and
+R5 and R6 act at every length, so they fold everything, and points 1 and 2 of the rule are one. Of R1 to R4 and R7 (900 tokens): below their lengths both builds give the same bytes, so the other FoldBench targets count as unchanged. That holds for R1 and R2 as built. The arms of R3 and
 R4 also change shorter lengths (R3 from 600 tokens, R4 through its second `--define`); if one passes, it is switched on from 961 tokens
 only, so nothing shorter changes there either (found by KESTREL). In R4 and R6 a target too large for the
 card fails on both sides and is left out of both: name it in the report. R3 is the second half of a round
 whose seeds 150 to 155 run on an L40S here, from an earlier commit in both arms; all twelve seeds are judged together.
+
+**R3, result** (twelve seeds, half of them folded by AZ-CLAUDE on L40 cards): change of mean DockQ over all targets +0.0022
+[+0.0003, +0.0048] for Boltz-2 and +0.0006 [−0.0060, +0.0083] for RoseTTAFold3; on the folded ones +0.0071 [+0.0013, +0.0168] and
++0.0020 [−0.0205, +0.0274]; no ligand result changed. The switch goes on for both, from 961 tokens, in batch 45.
 
 ## Fold
 
@@ -49,7 +54,7 @@ Each model, and each mode, for itself. It passes if all three hold, with the tar
 2. on the folded targets alone: the mean change is above −0.02 and its interval not entirely below 0;
 3. ligand success on them, for the top sample and (where the model draws five) over all samples: not entirely below 0.
 
-A miss gets one second round of twelve fresh seeds (R1 and R4 186 to 197, R2 182 to 193, R3 162 to 173; for R5 six, 96 to 101; for R6 six, 716 to 721), all seeds pooled and both rounds
+A miss gets one second round of twelve fresh seeds (R1 and R4 186 to 197, R2 182 to 193, R3 162 to 173; for R5 six, 96 to 101; for R6 six, 716 to 721; for R7 six, 208 to 213), all seeds pooled and both rounds
 also reported apart. The share of acceptable interfaces, failed targets and bond lengths are reported beside and decide nothing.
 
 ## Report
