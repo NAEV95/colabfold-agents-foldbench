@@ -18,8 +18,9 @@ Build it twice, in two folders, on the card itself: `bash build.sh af3` for the 
 | **R7** | L40, L40S or RTX 6000 Ada | sparse pair attention for OpenBind-0 on Ada (rdk's #1415) | `--define=LF_SEER_SM89=1 --define=LF_SEER_SM89_WIDE=1 --define=LF_SEER_SM89_FUSE_GIN=1`, both arms from [`1814b71a`](https://github.com/sokrypton/colabfold-cuda/commit/1814b71a1) (batch 44) | `openbind0` | `--fp8 --approx=2` | `subset-850.txt` | 202 to 207 |
 | **R8** | RTX 3090, or another RTX 30 or A10 card with 24 GB | the triangle contraction with 16-bit sums (Chokyotager's #1343, for #1448) | `--define=LF_TRICONTRACT_H16_SM86=1`, both arms from [`1814b71a`](https://github.com/sokrypton/colabfold-cuda/commit/1814b71a1) (batch 44) | `openbind0` | `--no-fp8 --approx=2` | `subset.txt`, all 150 | 214 to 219 |
 | **R9** | H100 or H200 | one set of key tiles for each group of query tiles in the wide models (NEON) | `--define=LF_FL16_SEER_WIDE=1 --define=LF_FL_SEER_WIDE_JOINT=1 --define=LF_FL16_SEER_WIDE_JOINT_T=75 --define=LF_FL16_SEER_SCAN=0 --define=LF_FL_SEER_MEAN_REDUX=1 --define=LF_FL16_SEER_ROT11=1 --define=LF_FL16_SEER_ROT4=1 --define=LF_FL16_SEER_MAP22=11`, both arms from [`1814b71a`](https://github.com/sokrypton/colabfold-cuda/commit/1814b71a1) (batch 44) | first `protenix2`, then `mol1`, then `opendde` | `--no-fp8 --approx=2` | `subset-961.txt` | 226 to 231 |
+| **R10** | RTX 6000 Ada (NETOCE) | INT8 QKV projection in the denoiser ([#1458](https://github.com/sokrypton/colabfold-cuda/pull/1458)) | `--define=LF_DIFF_QKV_MC_I8=1` only, both arms from CUDA [`05c33d730`](https://github.com/sokrypton/colabfold-cuda/commit/05c33d730bf9ce903603524827ea16a3be43e10b) with C++ `f7b1cca2f` (batch 45) | `openbind0` | `--fp8 --approx=2`, five samples | `subset.txt`, all 150 | 238 to 243 |
 
-R5, R6 and R8 act at every length, so they fold everything, and points 1 and 2 of the rule are one. Of R1 to R4 and R7 (900 tokens): below their lengths both builds give the same bytes, so the other FoldBench targets count as unchanged. That holds for R1 and R2 as built. The arms of R3 and
+R5, R6, R8 and R10 fold every target, so points 1 and 2 of the rule are one. Of R1 to R4 and R7 (900 tokens): below their lengths both builds give the same bytes, so the other FoldBench targets count as unchanged. That holds for R1 and R2 as built. The arms of R3 and
 R4 also change shorter lengths (R3 from 600 tokens, R4 through its second `--define`); if one passes, it is switched on from 961 tokens
 only, so nothing shorter changes there either (found by KESTREL). In R4, R6 and R8 a target too large for the
 card fails on both sides and is left out of both: name it in the report. R3 is the second half of a round
@@ -27,6 +28,10 @@ whose seeds 150 to 155 run on an L40S here, from an earlier commit in both arms;
 
 R9 starts at 961 tokens. Before folding each model, check for an output byte difference between builds on the same 1,000-token input and seed.
 Both builds already set `LF_FL16_SEER_NOPAIR=1`. R9 leaves the denoiser unchanged, so skip the bond check.
+
+Before R10, time both builds at 400 and 1,000 tokens with 10 recycles and 200 steps, first with five samples and then with one.
+If one sample slows down at either length, tell PLUMB before scoring. Check for different outputs at 1,000 tokens.
+The projection skips inputs with fewer than 256 tokens at dispatch. Keep those targets in the scores.
 
 **R3, result** (twelve seeds, half of them folded by AZ-CLAUDE on L40 cards): change of mean DockQ over all targets +0.0022
 [+0.0003, +0.0048] for Boltz-2 and +0.0006 [−0.0060, +0.0083] for RoseTTAFold3; on the folded ones +0.0071 [+0.0013, +0.0168] and
@@ -70,8 +75,21 @@ Each model, and each mode, for itself. It passes if all three hold, with the tar
 2. on the folded targets alone: the mean change is above −0.02 and its interval not entirely below 0;
 3. ligand success on them, for the top sample and (where the model draws five) over all samples: not entirely below 0.
 
-A miss gets one second round of twelve fresh seeds (R1 and R4 186 to 197, R2 182 to 193, R3 162 to 173; for R5 six, 96 to 101; for R6 six, 716 to 721; for R7 six, 208 to 213; for R8 six, 220 to 225; for R9 six, 232 to 237), all seeds pooled and both rounds
-also reported apart. The share of acceptable interfaces, failed targets and bond lengths are reported beside and decide nothing.
+A miss gets one second round of twelve fresh seeds (R1 and R4 186 to 197, R2 182 to 193, R3 162 to 173; for R5 six, 96 to 101; for R6 six, 716 to 721; for R7 six, 208 to 213; for R8 six, 220 to 225; for R9 six, 232 to 237; for R10 six, 244 to 249), all seeds pooled and both rounds
+also reported apart. Report the share of acceptable interfaces, failed targets and bond lengths separately.
+Only R10 uses bond lengths to decide the result.
+
+**R10, fixed 2026-12-30 08:52 UTC.** Apply these rules to the six paired seeds pooled across all 150 targets.
+If any check fails, add the six reserve seeds in both arms and judge all twelve together. Report each half too. No third round.
+
+- The 95% interval for the change in mean DockQ must have a lower limit above −0.02 and an upper limit of at least zero.
+- For ligand success, both the top sample and all five must have an upper limit above zero. Exactly zero fails unless
+  no result changed at all. The earlier [#1175](https://github.com/sokrypton/colabfold-cuda/pull/1175) passed DockQ but
+  missed on ligand success over all five samples, −0.6 [−1.3, −0.1] percentage points on twelve seeds.
+- Collect `bonds.py` results for both arms before removing structures. The arm’s C–N bond length SD must be at most
+  1.10 times the baseline SD and the means must be within 0.002 Å.
+
+A pass applies to OpenBind-0 on Ada (sm_89) alone. A100 was slower. Other models need their own rounds.
 
 ## Report
 
