@@ -102,24 +102,28 @@ def top(run, listed=None, wanted=None):
     """(target, chain, chain) -> DockQ in the one sample the model ranks first of the target (ties: the lowest seed, then
     sample); an interface that sample has no score for is reported, never taken from another sample, and so is every
     interface of a target none of whose samples has a finite ranking score. Every interface the run lists is added to `listed`"""
-    out, seen = {}, set()
+    seen_top, seen = {}, set()
     with open(os.path.join(run, "eval/run/prediction_reference.csv"), newline="") as fp:
         best, unranked = top_samples(selected(csv.DictReader(fp), wanted))
     if unranked: print(f"  {os.path.basename(os.path.normpath(run))}: {len(unranked)} targets without a finite ranking score, counted as unscored: {unranked[:4]}")
     for f in FILES:
         p = os.path.join(run, "eval/run/raw", f)
         if not os.path.exists(p): continue
-        with open(p) as fp:
+        with open(p, newline="") as fp:
             for r in selected(csv.DictReader(fp), wanted):
                 k = (r["pdb_id"], r["interface_chain_id_1"], r["interface_chain_id_2"])
                 seen.add(k)
                 if k[0] not in best or sample_id(r) != best[k[0]]: continue
-                if r["dockq_score"]:
+                try:
                     v = float(r["dockq_score"])
-                    if math.isfinite(v) and 0 <= v <= 1:
-                        if k in out and out[k] != v:
-                            raise ValueError(f"conflicting DockQ for {k} in top sample {best[k[0]]}")
-                        out[k] = v
+                except (TypeError, ValueError):
+                    v = None
+                if v is not None and not (math.isfinite(v) and 0 <= v <= 1):
+                    v = None
+                if k in seen_top and seen_top[k] != v:
+                    raise ValueError(f"conflicting DockQ for {k} in top sample {best[k[0]]}")
+                seen_top[k] = v
+    out = {k: v for k, v in seen_top.items() if v is not None}
     if listed is not None: listed |= seen
     if seen - out.keys(): print(f"  {os.path.basename(os.path.normpath(run))}: no DockQ in the top sample for {len(seen - out.keys())} interfaces: {sorted(seen - out.keys())[:4]}")
     return out
