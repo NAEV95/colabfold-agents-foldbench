@@ -130,11 +130,13 @@ def main(argv=None):
     ap.add_argument("--arm", action="append", required=True, help="'<cf-af3> <flags>', repeatable; ratios are against the first")
     ap.add_argument("--settings", default="--recycles=10 --steps=2 --samples=1")
     ap.add_argument("--seed", type=int, default=1)
-    ap.add_argument("--targets", default=",".join(TARGETS), type=lambda s: [t for t in s.split(",") if t])
+    ap.add_argument("--targets", default=",".join(TARGETS), type=lambda s: [t.strip() for t in s.split(",") if t.strip()])
     ap.add_argument("--csv", help="write the distances here")
     args = ap.parse_args(argv)
     if not args.targets or len(set(args.targets)) != len(args.targets):
         ap.error("--targets needs at least one target and no duplicates")
+    if not shlex.split(args.ref) or any(not shlex.split(a) for a in args.arm):
+        ap.error("--ref and --arm each need a non-empty command")
     for option in (args.settings, args.ref, *args.arm):
         if any(flag.split("=", 1)[0] in ("--seed", "--seeds") for flag in shlex.split(option)):
             ap.error("set --seed on distogram.py so each comparison uses the requested seed")

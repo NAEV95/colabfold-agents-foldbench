@@ -235,6 +235,17 @@ class RetryWarning(unittest.TestCase):
                     if mm is not None:
                         self.assertTrue(mm.closed)
 
+    def test_rejects_blank_ref_or_arm_and_strips_targets(self):
+        for argv in (
+            ["--data=d", "--ref=", "--arm=cf-af3"],
+            ["--data=d", "--ref=cf-af3", "--arm=   "],
+            ["--data=d", "--ref=cf-af3", "--arm=cf-af3", "--targets=7yf2, 7yf2"],
+            ["--data=d", "--ref=cf-af3", "--arm=cf-af3", "--targets= , "],
+        ):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as cm:
+                dg.main(argv)
+            self.assertEqual(cm.exception.code, 2)
+
 
 if __name__ == "__main__":
     unittest.main()
