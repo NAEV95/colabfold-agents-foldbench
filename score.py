@@ -19,6 +19,7 @@ fails on the mismatch (8ork), so no AF3-family prediction can be scored on such 
 """
 import argparse
 import csv
+import hashlib
 import json
 import math
 import os
@@ -34,6 +35,14 @@ TASKS = ["interface_protein_protein", "interface_antibody_antigen", "interface_p
          "interface_protein_dna", "interface_protein_rna", "monomer_protein", "monomer_dna", "monomer_rna"]
 DOCKQ_TASKS = ("interface_protein_dna", "interface_protein_rna")
 NAME = "run"
+
+
+def digest(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 def postprocess(src, dst):
@@ -54,6 +63,24 @@ def postprocess(src, dst):
     part = dst + ".part"
     cif.write(part)
     os.replace(part, dst)
+
+
+def stage_prediction(src, dst, previous, current):
+    name = os.path.basename(dst)
+    source = digest(src)
+    saved = digest(dst) if os.path.isfile(dst) and os.path.getsize(dst) else None
+    if saved and previous.get(name) == [source, saved]:
+        current[name] = [source, saved]
+        return None
+    staged = dst[:-4] + ".new.cif"
+    postprocess(src, staged)
+    refreshed = digest(staged)
+    current[name] = [source, refreshed]
+    # Keep a legacy run's details when the regenerated file matches byte for byte.
+    if name not in previous and refreshed == saved:
+        os.remove(staged)
+        return None
+    return staged
 
 
 def single_sample_seed(seeds, pdb_id):
@@ -114,6 +141,22 @@ else:  # older runs stored only a filename
     with open(meta["subset"]) as f:
         subset = set(f.read().split())
 targets = sorted((set(os.listdir(os.path.join(run, "pred"))) & subset) - failed)
+
+# Missing markers identify old runs. A failed rescore must remain distinguishable
+# from an old run even if it stops between rewriting the ranking and the scores.
+lookup = os.path.join(ev, "lookup.txt")
+with open(lookup, "w") as f:
+    f.write(PENDING + "\n")
+
+# Restored predictions can predate their cached copies. Check both files so an
+# interrupted rescore cannot pair a replaced structure with the old digest.
+cache = os.path.join(ev, "post-sha256.json")
+try:
+    with open(cache) as f:
+        previous = json.load(f)
+except FileNotFoundError:
+    previous = {}
+current = {}
 refs = []
 for pdb_id in targets:
     d = os.path.join(run, "pred", pdb_id)
@@ -135,11 +178,8 @@ for pdb_id in targets:
         src = os.path.join(d, name)
         dst = os.path.join(post, f"{pdb_id}_seed{r['seed']}_sample{r['sample']}.cif")
         # (a target folded again since: its new structure; drop any cached FoldBench detail JSONs for this sample)
-        if not os.path.isfile(dst) or os.path.getsize(dst) == 0 or os.path.getmtime(src) > os.path.getmtime(dst):
-            # Written beside its place and moved in last: a run stopped halfway finds the old structure still there and
-            # starts this sample again, so it can never keep the old details.
-            staged = dst[:-4] + ".new.cif"
-            postprocess(src, staged)
+        staged = stage_prediction(src, dst, previous, current)
+        if staged:
             detail_dir = os.path.join(ev, NAME, "detail")
             if os.path.isdir(detail_dir):
                 prefixes = {f"{pdb_id}_{r['seed']}_{r['sample']}_"}
@@ -153,14 +193,12 @@ for pdb_id in targets:
                         path = os.path.join(detail_dir, fn)
                         if os.path.isfile(path):
                             os.remove(path)
-            os.replace(staged, dst)
+            os.replace(staged, dst)  # Publish only after removing the old details.
         refs.append({"pdb_id": pdb_id, "seed": r["seed"], "sample": r["sample"], "ranking_score": r["ranking_score"],
                      "prediction_path": dst})
-# Missing markers identify old runs. A failed rescore must remain distinguishable
-# from an old run even if it stops between rewriting the ranking and the scores.
-lookup = os.path.join(ev, "lookup.txt")
-with open(lookup, "w") as f:
-    f.write(PENDING + "\n")
+with open(cache + ".part", "w") as f:
+    json.dump(current, f)
+os.replace(cache + ".part", cache)
 with open(os.path.join(ev, NAME, "prediction_reference.csv"), "w", newline="") as f:
     w = csv.DictWriter(f, fieldnames=["pdb_id", "seed", "sample", "ranking_score", "prediction_path"])
     w.writeheader()
