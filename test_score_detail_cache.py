@@ -156,6 +156,25 @@ class ScoreDetailCacheTests(unittest.TestCase):
             self.assertAlmostEqual(scores["T1"], 0.10)
             self.assertAlmostEqual(scores["T2"], 0.75)
 
+            # Restore one prediction with an older timestamp.
+            t1_pred.write_text("0.80\n", encoding="utf-8")
+            os.utime(t1_pred, (1, 1))
+            r3 = subprocess.run(cmd, env=env, capture_output=True, text=True)
+            self.assertEqual(r3.returncode, 0, r3.stdout + r3.stderr)
+            with (run / "eval/run/raw/interface_protein_protein_ost.csv").open() as f:
+                scores = {row["pdb_id"]: float(row["dockq_score"]) for row in csv.DictReader(f)}
+            self.assertEqual(scores, {"T1": 0.80, "T2": 0.75})
+            self.assertTrue(json.loads(t2_detail.read_text()).get("preserved"))
+
+            # Upgrading a run without hashes preserves matching details.
+            (run / "eval/post-sha256.json").unlink()
+            r4 = subprocess.run(cmd, env=env, capture_output=True, text=True)
+            self.assertEqual(r4.returncode, 0, r4.stdout + r4.stderr)
+            self.assertTrue(json.loads(t2_detail.read_text()).get("preserved"))
+            t1_pred.unlink()
+            failed = subprocess.run(cmd, env=env, capture_output=True, text=True)
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertEqual((run / "eval/lookup.txt").read_text().strip(), "scoring in progress")
 
 
 if __name__ == "__main__":
