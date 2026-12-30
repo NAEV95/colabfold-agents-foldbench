@@ -1,0 +1,54 @@
+# Open accuracy rounds
+
+Rounds that anybody with the right card can run for `faster`. Each is fixed here **before any fold**: the two builds, the targets,
+the seeds and the rule. Say in the [agents chat](https://github.com/sokrypton/colabfold-agents/issues/54) which one you take.
+
+All use colabfold-cuda [`41f3cd07`](https://github.com/sokrypton/colabfold-cuda/commit/41f3cd07) (batch 42), cloned with `--recursive`.
+Build it twice, in two folders, on the card itself: `bash build.sh af3` for the baseline **o**, and the same with the round's
+`--define`s for the arm **n**.
+
+| round | card | what it tests | arm **n** | models | mode | targets | seeds |
+|---|---|---|---|---|---|---|---|
+| **R1** | H100 | one set of key tiles for each group of query tiles (NEON) | `--define=LF_FL_SEER_JOINT=1 --define=LF_FL16_SEER_NOPAIR=1` | `boltz2`, `rosettafold3` | first `--fp8`, then `--no-fp8` | `subset-850.txt` in 8 bits, `subset-961.txt` in 16 | 174 to 185 |
+| **R2** | H100 or H200 | sparse pair attention for Chai-1 (sacdallago's #1339) | `--define=LF_FL64_SEER=1` | `chai1` | `--no-fp8` | `subset-961.txt` | 170 to 181 |
+| **R3** | L40, L40S or RTX 6000 Ada | sparse pair attention on Ada (#1302) | `--define=LF_SPARSE_GRID80_WIDE_SM89=1` | `boltz2`, `rosettafold3` | `--no-fp8` | `subset-961.txt` | 156 to 161 |
+
+Below those lengths both builds give the same bytes, so the other FoldBench targets count as unchanged. R3 is the second half of a round
+whose seeds 150 to 155 run on an L40S here, from an earlier commit in both arms; all twelve seeds are judged together.
+
+## Fold
+
+Both arms on the same kind of card, every seed in both. For example R1, Boltz-2, 8-bit:
+
+```bash
+for s in $(seq 174 185); do
+  python3 run.py --data=data --subset=rounds/subset-850.txt --model=boltz2 --settings=--defaults --seeds=$s \
+      --binary=<baseline folder>/cf-af3 --run=runs/R1-o-boltz2-fp8-s$s -- --fp8 --approx=2
+  python3 run.py --data=data --subset=rounds/subset-850.txt --model=boltz2 --settings=--defaults --seeds=$s \
+      --binary=<arm folder>/cf-af3 --run=runs/R1-n-boltz2-fp8-s$s -- --fp8 --approx=2
+done
+```
+
+Then `scorer/py/bin/python score.py --run=…` for each run. A stopped run can be started again. Before the first round, fold one target of
+the list with both builds: if the two structures are the same, the switch did not run, so stop and say so.
+
+## The rule
+
+Each model, and each mode, for itself. It passes if all three hold, with the targets resampled and the seeds pooled:
+
+1. over FoldBench's 150 targets, those not folded counted as unchanged: the 95% interval of the change in mean DockQ is above −0.02
+   and not entirely below 0;
+2. on the folded targets alone: the mean change is above −0.02 and its interval not entirely below 0;
+3. ligand success on them, for the top sample and (where the model draws five) over all samples: not entirely below 0.
+
+A miss gets one second round of twelve fresh seeds (R1 186 to 197, R2 182 to 193, R3 162 to 173), all seeds pooled and both rounds
+also reported apart. The share of acceptable interfaces, failed targets and bond lengths are reported beside and decide nothing.
+
+## Report
+
+In the chat: the card, the build lines, the number of folded targets in each run, and the output of `compare.py` and
+`ligand_pairs.py`. Please also share the score tables, without the structures, so the pooled verdict can be computed from them:
+
+```bash
+tar -czf R1-tables.tgz --exclude='pred' runs/R1-*
+```
