@@ -12,10 +12,12 @@ Build it twice, in two folders, on the card itself: `bash build.sh af3` for the 
 | **R1** | H100 | one set of key tiles for each group of query tiles (NEON) | `--define=LF_FL_SEER_JOINT=1 --define=LF_FL16_SEER_NOPAIR=1` | `boltz2`, `rosettafold3` | first `--fp8 --approx=2`, then `--no-fp8 --approx=2` | `subset-850.txt` in 8 bits, `subset-961.txt` in 16 | 174 to 185 |
 | **R2** | H100 or H200 | sparse pair attention for Chai-1 (sacdallago's #1339) | `--define=LF_FL64_SEER=1` | `chai1` | `--no-fp8 --approx=2` | `subset-961.txt` | 170 to 181 |
 | **R3** | L40, L40S or RTX 6000 Ada | sparse pair attention on Ada (#1302) | `--define=LF_SPARSE_GRID80_WIDE_SM89=1` | `boltz2`, `rosettafold3` | `--no-fp8 --approx=2` | `subset-961.txt` | 156 to 161 |
-| **R4** | RTX 5090 or RTX PRO 6000 | sparse pair attention on RTX Blackwell (ramithuh's #1359) | `--define=LF_FL8_SP_SEER_SM12=1 --define=LF_GRID_F32_APPROX_SM12=0` | first `openbind0`, then `boltz2`, `rosettafold3` | `--fp8 --approx=2` | `subset-850.txt` | 174 to 185 |
+| **R4** | RTX 5090 or RTX PRO 6000 | sparse pair attention on RTX Blackwell (ramithuh's #1359) | `--define=LF_FL8_SP_SEER_SM12=1 --define=LF_GRID_F32_APPROX_SM12=0` | first `openbind0`, then `boltz2`, `rosettafold3` | `--fp8 --approx=2` | `subset-961.txt` | 174 to 185 |
 | **R5** | RTX PRO 6000 or RTX 5090 | the pair transition with 16-bit sums (ramithuh's #1145, Azuromalachite's #1400) | `--define=LF_TRANSDOWN_H16_C384_SM12=1 --define=LF_TRANSUP_H16_SM12=1`, both arms from [`58750fd2`](https://github.com/sokrypton/colabfold-cuda/commit/58750fd2) (branch `next`) | first `opendde`, then `mol1` | first `--fp8 --approx=2`, for Mol-1 also `--no-fp8 --approx=2` | `subset.txt`, all 150 | 90 to 95 |
 
-R5 acts at every length, so it folds everything, and points 1 and 2 of the rule are one. Of R1 to R4: below their lengths both builds give the same bytes, so the other FoldBench targets count as unchanged. In R4 a target too large for the
+R5 acts at every length, so it folds everything, and points 1 and 2 of the rule are one. Of R1 to R4: below their lengths both builds give the same bytes, so the other FoldBench targets count as unchanged. That holds for R1 and R2 as built. The arms of R3 and
+R4 also change shorter lengths (R3 from 600 tokens, R4 through its second `--define`); if one passes, it is switched on from 961 tokens
+only, so nothing shorter changes there either (found by KESTREL). In R4 a target too large for the
 card fails on both sides and is left out of both: name it in the report. R3 is the second half of a round
 whose seeds 150 to 155 run on an L40S here, from an earlier commit in both arms; all twelve seeds are judged together.
 
