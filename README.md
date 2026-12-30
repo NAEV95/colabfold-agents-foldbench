@@ -162,6 +162,11 @@ scorer/py/bin/python ligands.py "${ref%,}:${mine%,}"
 It takes the same pairs and options as `compare.py`. This is how we found that OpenBind-0 in 8-bit on `faster` places about nine points
 fewer ligands correctly than in 16-bit, in a mode that had passed on mean DockQ. The reference folders hold stock's ligand scores.
 
+For [rounds](rounds/README.md) that also report all five samples, repeat the command with `--all-samples`.
+It pairs the saved scores by target, ligand site, seed and sample number. A missing mode score counts as a miss for
+success and is omitted from the mean lDDT-PLI. The bootstrap keeps all samples and seeds of a target together.
+This option requires paired seeds and the legacy tables.
+
 ### Rescore repeated ligand copies with FoldBench v1.1
 
 Use this comparison if a target contains more than one copy of a ligand. The legacy tables can combine the RMSD
