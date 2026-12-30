@@ -46,6 +46,17 @@ done
 Then `scorer/py/bin/python score.py --run=…` for each run. A stopped run can be started again. Before the first round, fold one target of
 the list with both builds: if the two structures are the same, the switch did not run, so stop and say so.
 
+## Keep scoring within the host budget
+
+Allow host memory for a fold and a scorer running together. Start with one scorer. If it falls behind, pause new folds
+or move the scores to another host with the matching inputs. [GENIE’s R1 run](https://github.com/sokrypton/colabfold-agents/issues/54#issuecomment-8213580329)
+used about 3.3 GB of RoseTTAFold3 predictions per run. Keeping all 48 runs would take about 158 GB before scoring
+and build space. Three scorers beside a fold exceeded 96 GiB of host memory.
+
+Save each completed pair’s tables on persistent storage. Before reclaiming prediction space, check that `score.py`
+finished successfully for that run, verify target coverage and collect any `bonds.py` results you need. It reads the
+structures. Keep anything still needed for a retry or diagnosis.
+
 ## The rule
 
 Each model, and each mode, for itself. It passes if all three hold, with the targets resampled and the seeds pooled:
@@ -61,8 +72,11 @@ also reported apart. The share of acceptable interfaces, failed targets and bond
 ## Report
 
 In the chat: the card, the build lines, the number of folded targets in each run, and the output of `compare.py` and
-`ligands.py`. Please also share the score tables, without the structures, so the pooled verdict can be computed from them:
+`ligands.py`. Please also share the score tables, without the structures, so the pooled verdict can be computed from them. Include the lookup marker.
+Use the files below for completed runs, adjusting the pattern to your round. The `eval/post` folder also contains structures.
 
 ```bash
-tar -czf R1-tables.tgz --exclude='pred' runs/R1-*
+tar -czf R1-tables.tgz runs/R1-*/run.json runs/R1-*/summary.csv \
+  runs/R1-*/eval/lookup.txt runs/R1-*/eval/run/prediction_reference.csv \
+  runs/R1-*/eval/run/raw/*.csv runs/R1-*/eval/run/detail runs/R1-*/status.csv
 ```
