@@ -47,7 +47,7 @@ also reported apart. The share of acceptable interfaces, failed targets and bond
 ## Report
 
 In the chat: the card, the build lines, the number of folded targets in each run, and the output of `compare.py` and
-`ligand_pairs.py`. Please also share the score tables, without the structures, so the pooled verdict can be computed from them:
+`ligands.py`. Please also share the score tables, without the structures, so the pooled verdict can be computed from them:
 
 ```bash
 tar -czf R1-tables.tgz --exclude='pred' runs/R1-*
