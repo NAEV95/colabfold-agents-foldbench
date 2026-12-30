@@ -176,6 +176,20 @@ class CoverageTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "2 seeds identified"):
                 compare.run_seeds(run, {"a"})
 
+            (folder / "prediction_reference.csv").write_text("pdb_id,seed\na,1\nb,0\n")
+            for seeds, target in (("[true]", "a"), ("[false]", "b"),
+                                  ("1.0000000000000001", "a"), ("[1.0000000000000001]", "a")):
+                with self.subTest(seeds=seeds):
+                    meta.write_text('{"seeds": ' + seeds + '}')
+                    with self.assertRaisesRegex(ValueError, "integer seed"):
+                        pool.seed_ids(run, {target})
+            (folder / "prediction_reference.csv").write_text(
+                "pdb_id,seed\na,9007199254740993\nb,9007199254740992\n")
+            meta.write_text('{"seeds": [9007199254740993.0]}')
+            self.assertEqual(pool.seed_ids(run, {"a"}), {9007199254740993})
+            with self.assertRaisesRegex(SystemExit, "absent from run.json"):
+                pool.seed_ids(run, {"b"})
+
     def test_conflicting_ligand_scores(self):
         import tempfile
         from pathlib import Path
