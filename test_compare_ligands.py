@@ -190,14 +190,14 @@ class LigandsTopValidationTests(unittest.TestCase):
                 ligands.compare_pair("same", [str(a)], [str(a)], {"a"})
             self.assertIn("successes gained: 0, lost: 0", said.getvalue())
 
-    def test_small_positive_upper_limit_does_not_print_as_zero(self):
+    def test_small_success_upper_limit_round_trips(self):
         with tempfile.TemporaryDirectory() as path, contextlib.redirect_stdout(io.StringIO()) as said:
             ref = _make_run(Path(path) / "ref", 1, [("a", "0.5")], [("a", 3, 0.9)])
             mode = _make_run(Path(path) / "mode", 1, [("a", "0.5")], [("a", 1, 0.9)])
             def scores(run, wanted):
                 return {("a", i): (1 if run == mode and i == 0 else 3, 0.9) for i in range(2001)}
             ligands.compare_pair("small", [ref], [mode], {"a"}, read=scores)
-            self.assertIn("+0.04998", said.getvalue())
+            self.assertIn(f", {100 / 2001:+}]", said.getvalue())
 
     def test_all_samples_matches_listed_ids_and_resamples_targets(self):
         with tempfile.TemporaryDirectory() as path:
