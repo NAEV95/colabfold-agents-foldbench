@@ -112,6 +112,47 @@ class Bonds(unittest.TestCase):
             self.assertAlmostEqual(float(csv_rows["C-N"]["sd"]), 0.01, 4)
             self.assertAlmostEqual(float(csv_rows["C-N"]["broken"]), 0.0, 6)
 
+    def test_pool_saved_reports_matches_all_structures(self):
+        with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()):
+            paths = []
+            for seed, gaps in enumerate(((1.31,), (1.33, 1.35, 3.0), (3.0,))):
+                folder = os.path.join(d, f"run{seed}")
+                os.mkdir(folder)
+                for i, gap in enumerate(gaps):
+                    with open(os.path.join(folder, f"{i}.cif"), "w") as f:
+                        f.write(cif(gap))
+                paths.append(folder + ".csv")
+                bonds.main([folder, "--csv=" + paths[-1]])
+            expected = bonds.measure(d)
+            out = os.path.join(d, "all.csv")
+            bonds.main(["--pool", *paths, "--csv=" + out])
+            with open(out, newline="") as f:
+                rows = list(csv.DictReader(f))
+            self.assertEqual([r["bond"] for r in rows], list(bonds.IDEAL))
+            for row, ref in zip(rows, expected):
+                for key in ("structures", "bonds", "mean", "sd", "broken"):
+                    self.assertAlmostEqual(float(row[key]), ref[key])
+            self.assertTrue(math.isnan(bonds.pool(paths[-1:])[0]["sd"]))
+            with self.assertRaises(SystemExit):
+                bonds.main(["--pool", paths[0], paths[0]])
+            with self.assertRaises(SystemExit):
+                bonds.main(["--pool", paths[0], "--csv=" + paths[0]])
+            with self.assertRaises(SystemExit):
+                bonds.main(["--pool", *paths, out])
+            with open(paths[0], newline="") as f:
+                bad = list(csv.DictReader(f))
+            bad[0]["sd"] = "nan"
+            with open(paths[0], "w", newline="") as f:
+                w = csv.DictWriter(f, bad[0])
+                w.writeheader()
+                w.writerows(bad)
+            with self.assertRaises(SystemExit):
+                bonds.main(["--pool", *paths])
+            with open(paths[0], "w") as f:
+                f.write("run,structures,bond,bonds,mean,sd,broken\ns0,1,C-N,2,1.33,0,0\n")
+            with self.assertRaises(SystemExit):
+                bonds.main(["--pool", *paths])
+
     def test_nonfinite_coordinates_counted_as_broken(self):
         with tempfile.TemporaryDirectory() as d:
             for name, gap in (("ok0.cif", 1.319), ("ok1.cif", 1.339)):
