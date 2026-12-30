@@ -96,22 +96,25 @@ def fold(command, args, seed, folder):
             f.write(f"{os.path.join(folder, t)}.cif --job={job}\n")
     cmd = [binary, f"--model={args.model}", f"--batch={jobs}", *shlex.split(args.settings), f"--seed={seed}", "--save-distogram", *flags]
     r = subprocess.run(cmd, cwd=os.path.dirname(binary), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    out = {}
-    try:
-        for t in args.targets:
-            p = os.path.join(folder, f"{t}_distogram.npy")
-            if os.path.isfile(p):
-                out[t] = np.load(p, mmap_mode="r")
-    except BaseException:
-        close_maps(out)
-        raise
-    if r.returncode or len(out) < len(args.targets):
-        missing = [t for t in args.targets if t not in out]
-        close_maps(out)
+    paths = {t: os.path.join(folder, f"{t}_distogram.npy") for t in args.targets}
+    missing = [t for t in args.targets if not os.path.isfile(paths[t])]
+    if r.returncode or missing:
         print(f"exit {r.returncode}, {len(args.targets) - len(missing)} of {len(args.targets)} distograms: {shlex.join(cmd)}\n" + r.stdout[-1500:], file=sys.stderr)
         if missing:
             print("Missing distograms for " + ", ".join(missing), file=sys.stderr)
         sys.exit(1)
+    out = {}
+    try:
+        for t in args.targets:
+            try:
+                out[t] = np.load(paths[t], mmap_mode="r")
+            except (OSError, ValueError, EOFError) as exc:
+                close_maps(out)
+                print(f"failed to load distogram for {t} ({paths[t]}): {exc}\n" + r.stdout[-1500:], file=sys.stderr)
+                sys.exit(1)
+    except BaseException:
+        close_maps(out)
+        raise
     again = sum("accumulators overflowed" in line for line in r.stdout.splitlines())
     if again:
         print(f"WARNING: {again} of {len(args.targets)} folds went out of range and were run again with wider sums "

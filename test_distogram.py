@@ -155,7 +155,7 @@ class DistogramTests(unittest.TestCase):
                 self.assertIn("distance to the reference", buf.getvalue())
                 self.assertTrue(os.path.isfile(csv_path))
                 # 2. Failure during comparison, missing output, or a bad file after the first map opened.
-                for flag, error in (("--nan", SystemExit), ("--partial", SystemExit), ("--corrupt", ValueError)):
+                for flag, error in (("--nan", SystemExit), ("--partial", SystemExit), ("--corrupt", SystemExit)):
                     with self.subTest(flag=flag):
                         opened.clear()
                         with contextlib.redirect_stdout(io.StringIO()), \
@@ -180,6 +180,60 @@ class RetryWarning(unittest.TestCase):
                 self.assertIn(want, err.getvalue())
                 if not want:
                     self.assertEqual(err.getvalue(), "")
+
+    def test_nonzero_exit_reports_exit_code_before_loading_corrupt_npy(self):
+        with tempfile.TemporaryDirectory() as d:
+            def fake_run(cmd, **kw):
+                with open(os.path.join(d, "aaaa_distogram.npy"), "wb") as f:
+                    f.write(b"truncated-garbage")
+                np.save(os.path.join(d, "bbbb_distogram.npy"), np.zeros((2, 2, 2), np.float32))
+                return subprocess.CompletedProcess(cmd, 2, stdout="CUDA OOM on target aaaa\n")
+
+            args = types.SimpleNamespace(targets=["aaaa", "bbbb"], data=d, model="openbind0", settings="")
+            err = io.StringIO()
+            with mock.patch.object(dg.subprocess, "run", side_effect=fake_run), \
+                 mock.patch.object(dg.np, "load", side_effect=AssertionError("np.load called on nonzero exit")), \
+                 contextlib.redirect_stderr(err):
+                with self.assertRaises(SystemExit) as cm:
+                    dg.fold("cf-af3", args, 1, d)
+            self.assertEqual(cm.exception.code, 1)
+            self.assertIn("exit 2, 2 of 2 distograms", err.getvalue())
+            self.assertIn("CUDA OOM on target aaaa", err.getvalue())
+
+    def test_corrupt_or_empty_npy_closes_opened_mmaps_and_exits_cleanly(self):
+        for payload in (b"not-a-npy", b""):
+            with self.subTest(payload=payload), tempfile.TemporaryDirectory() as d:
+                opened = []
+                real_load = np.load
+
+                def tracked_load(path, *a, **kw):
+                    arr = real_load(path, *a, **kw)
+                    mm = getattr(arr, "_mmap", None)
+                    if mm is not None:
+                        opened.append(weakref.ref(mm))
+                    return arr
+
+                def fake_run(cmd, **kw):
+                    np.save(os.path.join(d, "aaaa_distogram.npy"), np.zeros((2, 2, 2), np.float32))
+                    with open(os.path.join(d, "bbbb_distogram.npy"), "wb") as f:
+                        f.write(payload)
+                    return subprocess.CompletedProcess(cmd, 0, stdout="batch finished with corrupt write\n")
+
+                args = types.SimpleNamespace(targets=["aaaa", "bbbb"], data=d, model="openbind0", settings="")
+                err = io.StringIO()
+                with mock.patch.object(dg.subprocess, "run", side_effect=fake_run), \
+                     mock.patch.object(dg.np, "load", side_effect=tracked_load), \
+                     contextlib.redirect_stderr(err):
+                    with self.assertRaises(SystemExit) as cm:
+                        dg.fold("cf-af3", args, 1, d)
+                self.assertEqual(cm.exception.code, 1)
+                self.assertIn("bbbb", err.getvalue())
+                self.assertIn("batch finished with corrupt write", err.getvalue())
+                self.assertTrue(opened)
+                for ref in opened:
+                    mm = ref()
+                    if mm is not None:
+                        self.assertTrue(mm.closed)
 
 
 if __name__ == "__main__":

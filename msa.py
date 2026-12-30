@@ -56,9 +56,17 @@ def main(argv=None):
             try:
                 with open(found) as f:
                     msa_data = json.load(f)
-                by_seq = {e["protein"]["sequence"].upper(): e["protein"]
-                          for e in msa_data["sequences"] if "protein" in e}
-            except (OSError, ValueError, KeyError, TypeError) as exc:
+                by_seq = {}
+                for e in msa_data["sequences"]:
+                    if "protein" in e:
+                        prot = e["protein"]
+                        seq = prot["sequence"].upper()
+                        unpaired = prot["unpairedMsa"]
+                        paired = prot["pairedMsa"]
+                        if not isinstance(unpaired, str) or not isinstance(paired, str):
+                            raise TypeError("unpairedMsa and pairedMsa must be strings")
+                        by_seq[seq] = (unpaired, paired)
+            except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
                 if os.path.exists(found):
                     os.remove(found)
                 failed.append((pdb_id, [f"invalid MSA json: {exc}"]))
@@ -66,12 +74,14 @@ def main(argv=None):
                 continue
             missing = [p["sequence"].upper() for p in proteins if p["sequence"].upper() not in by_seq]
             if missing:
+                if os.path.exists(found):
+                    os.remove(found)
                 failed.append((pdb_id, [f"missing MSA for {len(missing)} protein sequence(s)"]))
                 print(f"[{n}/{len(targets)}] {pdb_id}: search FAILED: {failed[-1][1][0][:200]}", flush=True)
                 continue
             for p in proteins:
-                got = by_seq[p["sequence"].upper()]
-                p["unpairedMsa"], p["pairedMsa"], p["templates"] = got["unpairedMsa"], got["pairedMsa"], []
+                p["unpairedMsa"], p["pairedMsa"] = by_seq[p["sequence"].upper()]
+                p["templates"] = []
         with open(out + ".part", "w", encoding="utf-8") as f:
             json.dump(job, f)
         os.replace(out + ".part", out)

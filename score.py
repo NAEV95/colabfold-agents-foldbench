@@ -28,7 +28,7 @@ import tempfile
 
 import biotite.structure.io.pdbx as pdbx
 
-from foldbench_eval import LOOKUP, PENDING, sample_id, top_rows, top_samples
+from foldbench_eval import LOOKUP, PENDING, integer_id, sample_id, top_rows, top_samples
 
 TASKS = ["interface_protein_protein", "interface_antibody_antigen", "interface_protein_ligand", "interface_protein_peptide",
          "interface_protein_dna", "interface_protein_rna", "monomer_protein", "monomer_dna", "monomer_rna"]
@@ -54,6 +54,28 @@ def postprocess(src, dst):
     part = dst + ".part"
     cif.write(part)
     os.replace(part, dst)
+
+
+def single_sample_seed(seeds, pdb_id):
+    if seeds in (None, "", "the input's"):
+        return "0"
+    if isinstance(seeds, list):
+        items = seeds
+    elif isinstance(seeds, str):
+        items = seeds.split(",")
+    elif isinstance(seeds, bool):
+        sys.exit(f"{pdb_id}: invalid run.json seeds {seeds!r} without a ranking table")
+    else:
+        items = [seeds]
+    if len(items) != 1:
+        sys.exit(f"{pdb_id}: expected a single seed without a ranking table, got run.json seeds {seeds!r}")
+    item = items[0]
+    if isinstance(item, bool):
+        sys.exit(f"{pdb_id}: invalid run.json seeds {seeds!r} without a ranking table")
+    try:
+        return str(integer_id({"pdb_id": pdb_id, "seed": item}, "seed"))
+    except ValueError as exc:
+        sys.exit(f"{exc} (from run.json seeds {seeds!r} without a ranking table)")
 
 
 ap = argparse.ArgumentParser()
@@ -82,7 +104,16 @@ if os.path.exists(status_path):
         empty = os.path.exists(out) and (not os.path.isfile(out) or os.path.getsize(out) == 0)
         if r["exit"] != "0" or empty:
             failed.add(t)
-targets = sorted(set(os.listdir(os.path.join(run, "pred"))) - failed)
+# A resumed run can name a different file on every invocation. Use the
+# recorded union for both the prediction table and the requested tasks.
+with open(os.path.join(run, "run.json"), encoding="utf-8") as f:
+    meta = json.load(f, parse_float=str)
+if "targets" in meta:
+    subset = set(meta["targets"])
+else:  # older runs stored only a filename
+    with open(meta["subset"]) as f:
+        subset = set(f.read().split())
+targets = sorted((set(os.listdir(os.path.join(run, "pred"))) & subset) - failed)
 refs = []
 for pdb_id in targets:
     d = os.path.join(run, "pred", pdb_id)
@@ -92,10 +123,10 @@ for pdb_id in targets:
         rows = list(csv.DictReader(open(ranks)))
     elif os.path.exists(top):
         # (one seed and one sample - Boltz-2's own default: cf-af3 writes the fold alone, with no ranking table)
-        seeds = json.load(open(os.path.join(run, "run.json")))["seeds"]
+        seed = single_sample_seed(meta.get("seeds"), pdb_id)
         summ = os.path.join(d, f"{pdb_id}_summary_confidences.json")
         score = json.load(open(summ)).get("ranking_score", 1.0) if os.path.exists(summ) else 1.0
-        rows = [{"seed": seeds if seeds.isdigit() else "0", "sample": "0", "ranking_score": score, "file": top}]
+        rows = [{"seed": seed, "sample": "0", "ranking_score": score, "file": top}]
     else:
         continue                                   # (not folded: counted as unscored)
     several = len({r["seed"] for r in rows}) > 1
@@ -135,9 +166,7 @@ with open(os.path.join(ev, NAME, "prediction_reference.csv"), "w", newline="") a
     w.writeheader()
     w.writerows(refs)
 
-# the run's targets: FoldBench's task files cut to the subset the run was given (run.json), so an unfolded target stays
-meta = json.load(open(os.path.join(run, "run.json")))
-subset = set(meta["targets"] if "targets" in meta else open(meta["subset"]).read().split())      # (a run made before the list was kept)
+# Keep a requested target even if it has no prediction.
 tdir = os.path.join(ev, "targets")
 os.makedirs(tdir, exist_ok=True)
 for old in os.listdir(tdir):
