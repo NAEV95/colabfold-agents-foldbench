@@ -3,6 +3,10 @@
 
     python3 ligands.py [--subset=<file>] [--different-seeds] <reference run>[,<run>...]:<mode run>[,<run>...] [...]
 
+Use --joint=<trusted FoldBench v1.1 checkout> to rescore both sides from the selected structures,
+with optional --truth=<reference directory> and --ost=<bin directory>. Without --joint the
+comparison uses the historical independent assignments from the original kit's tables.
+
 The pairs, seeds and options are compare.py's. For the ligands of the top-ranked sample of each target:
 
   success    the change in the share placed correctly (FoldBench's rule: RMSD below 2 A and lDDT-PLI above 0.8), in points
@@ -10,6 +14,7 @@ The pairs, seeds and options are compare.py's. For the ligands of the top-ranked
 
 with 95% intervals from 20,000 resamples of the targets. There are only 31 such targets, so the intervals are wide: use six
 seeds or more. There is no pass or fail here. An interval entirely below zero is a loss to look into."""
+import argparse
 import csv
 import math
 import os
@@ -27,7 +32,9 @@ else:
 
 
 def success(v):
-    return v[0] < 2 and v[1] > 0.8
+    # FoldBench v1.1 determines success jointly. Its separate RMSD and lDDT-PLI
+    # summaries may still favor different copies of the ligand.
+    return bool(v[2]) if len(v) == 3 else v[0] < 2 and v[1] > 0.8
 
 
 def top(run, wanted=None):
@@ -36,7 +43,10 @@ def top(run, wanted=None):
         best, _ = top_samples(pool.selected(csv.DictReader(f), wanted))
     out = {}
     with open(os.path.join(run, "eval/run/raw/interface_protein_ligand_ost.csv"), newline="") as f:
-        for r in pool.selected(csv.DictReader(f), wanted):
+        raw = csv.DictReader(f)
+        if "ligand_success" in (raw.fieldnames or []):
+            raise ValueError(f"{run}: joint success column in a legacy comparison. Use --joint for both sides.")
+        for r in pool.selected(raw, wanted):
             if r["pdb_id"] not in best or sample_id(r) != best[r["pdb_id"]]: continue
             try: v = float(r["rmsd"]), float(r["lddt-pli"])
             except ValueError: continue
@@ -48,16 +58,24 @@ def top(run, wanted=None):
     return out
 
 
-def compare_pair(spec, ref, mode, wanted, different=False):
+def compare_pair(spec, ref, mode, wanted, different=False, read=top):
     mode = compare.match(spec, ref, mode, wanted, different)
-    A, B = ([top(run, wanted) for run in runs] for runs in (ref, mode))
-    pli, share, both, judged, extra, missing, rates = compare.rows(A, B, success, lambda v: v[1], different)
+    A, B = ([read(run, wanted) for run in runs] for runs in (ref, mode))
+    # A site can have a joint verdict even if a separate one-to-one assignment
+    # leaves it without lDDT-PLI. Only exclude it from the mean of that metric.
+    _, share, both, judged, extra, missing, rates = compare.rows(A, B, success, lambda _: 0., different)
+    def scored(side):
+        return [{k: v for k, v in run.items() if v[1] is not None} for run in side]
+    pli = compare.rows(scored(A), scored(B), success, lambda v: v[1], different)[0]
     if not both:
         sys.exit(f"{spec}: no ligand scored in both")
     print(f"{os.path.basename(os.path.normpath(mode[0]))}: {len(ref)} seeds{f' against {len(mode)}' if different else ''}, {len(share)} targets; "
           f"success {rates[0]:.1f}% in the reference, {rates[1]:.1f}% in the mode"
           + compare.absent(both, judged, extra, missing, "correct"))
     for name, x, form in (("success", share, "+.1f"), ("lDDT-PLI", pli, "+.4f")):
+        if not x[:, 0].sum():
+            print(f"  {name:9s} no paired scores")
+            continue
         lo, hi = compare.interval(x, np.random.default_rng(0))
         print(f"  {name:9s} {x[:, 1].sum() / x[:, 0].sum():{form}}  95% [{lo:{form}}, {hi:{form}}]" + ("  a loss" if hi < 0 else ""))
 
@@ -66,7 +84,31 @@ if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help"):
         sys.exit(__doc__)
     try:
-        specs, wanted, different = compare.options(sys.argv[1:])
-        for args in pool.checked_pairs(specs, wanted, not different): compare_pair(*args, different=different)
+        parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+        parser.add_argument("--joint", metavar="CHECKOUT")
+        parser.add_argument("--ost")
+        parser.add_argument("--truth")
+        opts, rest = parser.parse_known_args()
+        specs, wanted, different = compare.options(rest)
+        pairs = pool.checked_pairs(specs, wanted, not different)
+        if opts.joint is not None:
+            if not opts.joint.strip():
+                raise ValueError("--joint needs a trusted FoldBench v1.1 checkout")
+            if __package__:
+                from .ligand_pairs import Joint
+            else:
+                from ligand_pairs import Joint
+            root = os.path.dirname(os.path.abspath(__file__))
+            read = Joint(opts.joint, opts.truth or os.path.join(root, "data", "structures"),
+                         opts.ost or os.path.join(root, "scorer", "ost", "bin")).top
+            print("Ligand success from FoldBench v1.1, same reference and predicted copy")
+        else:
+            if opts.ost is not None or opts.truth is not None:
+                raise ValueError("--ost and --truth require --joint")
+            read = top
+            print("Legacy ligand scores. RMSD and lDDT-PLI may refer to different copies. "
+                  "Use --joint for a same-copy comparison.", file=sys.stderr)
+        for args in pairs:
+            compare_pair(*args, different=different, read=read)
     except (ValueError, OSError) as exc:
         sys.exit(str(exc))
