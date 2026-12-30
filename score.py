@@ -23,6 +23,7 @@ import hashlib
 import json
 import math
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -83,9 +84,27 @@ def stage_prediction(src, dst, previous, current):
     return staged
 
 
-def single_sample_seed(seeds, pdb_id):
-    if seeds in (None, "", "the input's"):
-        return "0"
+def single_sample_seed(meta, pdb_id):
+    # run.py stores flags after -- separately from its own --seeds.
+    flags = meta.get("extra", [])
+    if not isinstance(flags, list) or not all(isinstance(arg, str) for arg in flags):
+        sys.exit(f"{pdb_id}: invalid run.json extra flags for seed selection")
+    settings = meta.get("settings", "")
+    if not isinstance(settings, str):
+        sys.exit(f"{pdb_id}: invalid run.json settings for seed selection")
+    try:
+        flags = shlex.split(settings) + flags
+    except ValueError as exc:
+        sys.exit(f"{pdb_id}: invalid run.json settings for seed selection ({exc})")
+    ids = {seed_id(arg.partition("=")[2], pdb_id) for arg in flags if arg.startswith(("--seed=", "--seeds="))}
+    if meta.get("seeds") not in (None, "", "the input's"):
+        ids.add(seed_id(meta["seeds"], pdb_id))
+    if len(ids) > 1:
+        sys.exit(f"{pdb_id}: conflicting run.json seeds {sorted(ids)} without a ranking table")
+    return next(iter(ids), "0")
+
+
+def seed_id(seeds, pdb_id):
     if isinstance(seeds, list):
         items = seeds
     elif isinstance(seeds, str):
@@ -170,7 +189,7 @@ for pdb_id in targets:
             sys.exit(f"{ranks}: expected one or more rows with nonblank seed, sample and ranking_score")
     elif os.path.exists(top):
         # (one seed and one sample - Boltz-2's own default: cf-af3 writes the fold alone, with no ranking table)
-        seed = single_sample_seed(meta.get("seeds"), pdb_id)
+        seed = single_sample_seed(meta, pdb_id)
         summ = os.path.join(d, f"{pdb_id}_summary_confidences.json")
         score = json.load(open(summ)).get("ranking_score", 1.0) if os.path.exists(summ) else 1.0
         rows = [{"seed": seed, "sample": "0", "ranking_score": score, "file": top}]

@@ -180,6 +180,34 @@ class ScoreSafetyTests(unittest.TestCase):
                 self.assertEqual(len(rows), 1)
                 self.assertEqual(rows[0]["seed"], expected)
 
+    def test_single_sample_forwarded_seeds(self):
+        cases = [
+            ({"extra": ["--samples=1", "--seed=66"]}, "66"),
+            ({"extra": ["--seeds=9007199254740993"]}, "9007199254740993"),
+            ({"seeds": "66", "extra": ["--seed=66"]}, "66"),
+            ({"extra": ["--samples=1"]}, "0"),
+            ({"extra": "--seed=66"}, None),
+            ({"extra": ["--seed="]}, None),
+            ({"settings": "--samples=1 '--seed=77'"}, "77"),
+            ({"settings": "--seed=77", "extra": ["--seeds=78"]}, None),
+            ({"settings": "'--seed=77"}, None),
+            ({"seeds": "42", "extra": ["--seed=66"]}, None),
+            ({"extra": ["--seeds=42,66"]}, None),
+        ]
+        for flags, expected in cases:
+            with self.subTest(flags=flags), tempfile.TemporaryDirectory() as td:
+                run, cmd, env = self._setup_fixture(Path(td), seeds="the input's")
+                meta = run / "run.json"
+                meta.write_text(json.dumps({**json.loads(meta.read_text()), **flags}))
+                r = subprocess.run(cmd, env=env, capture_output=True, text=True)
+                if expected is None:
+                    self.assertNotEqual(r.returncode, 0)
+                    self.assertIn("seed", r.stderr)
+                else:
+                    self.assertEqual(r.returncode, 0, r.stderr)
+                    with (run / "eval/run/prediction_reference.csv").open() as f:
+                        self.assertEqual(next(csv.DictReader(f))["seed"], expected)
+
     def test_single_sample_rejects_multiple_or_invalid_seeds(self):
         for bad in ("42,66", [42, 66], [], "abc", "42.5", True):
             with self.subTest(seeds=bad), tempfile.TemporaryDirectory() as td:
