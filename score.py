@@ -163,7 +163,11 @@ for pdb_id in targets:
     ranks = os.path.join(d, f"{pdb_id}_ranking_scores.csv")
     top = os.path.join(d, f"{pdb_id}.cif")
     if os.path.exists(ranks):
-        rows = list(csv.DictReader(open(ranks)))
+        with open(ranks, newline="") as f:
+            rows = list(csv.DictReader(f))
+        # DictReader fills a short row with None. Writing it back as an empty score can promote another sample.
+        if not rows or any(r.get(k) is None for r in rows for k in ("seed", "sample", "ranking_score")):
+            sys.exit(f"{ranks}: expected one or more rows with seed, sample and ranking_score")
     elif os.path.exists(top):
         # (one seed and one sample - Boltz-2's own default: cf-af3 writes the fold alone, with no ranking table)
         seed = single_sample_seed(meta.get("seeds"), pdb_id)
