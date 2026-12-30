@@ -20,6 +20,43 @@ class ResumeTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
 
+    def test_gpu_uses_cuda_device_zero(self):
+        def get_uuid(buf, device):
+            buf.raw = bytes(range(16))
+            return 0
+
+        with mock.patch("ctypes.CDLL") as load, mock.patch.object(run, "_sh", return_value="Card, 8192 MiB") as query:
+            driver = load.return_value
+            driver.cuInit.return_value = driver.cuDeviceGet.return_value = 0
+            driver.cuDeviceGetUuid_v2.side_effect = get_uuid
+            self.assertEqual(run._gpu("."), "Card, 8192 MiB")
+            self.assertEqual(driver.cuDeviceGet.call_args.args[1], 0)
+            self.assertEqual(query.call_args.args[-1], "GPU-00010203-0405-0607-0809-0a0b0c0d0e0f")
+
+            query.reset_mock()
+            driver.cuDeviceGet.return_value = 100
+            self.assertIsNone(run._gpu("."))
+            load.side_effect = OSError
+            self.assertIsNone(run._gpu("."))
+            query.assert_not_called()
+
+    def test_gpu_without_a_matching_physical_card(self):
+        def get_name(buf, size, device):
+            buf.value = b"Example MIG"
+            return 0
+
+        def get_memory(total, device):
+            total[0] = 10 * 1024**3
+            return 0
+
+        with mock.patch("ctypes.CDLL") as load, mock.patch.object(run, "_sh", return_value=None):
+            driver = load.return_value
+            driver.cuInit.return_value = driver.cuDeviceGet.return_value = 0
+            driver.cuDeviceGetUuid_v2.return_value = 0
+            driver.cuDeviceGetName.side_effect = get_name
+            driver.cuDeviceTotalMem_v2.side_effect = get_memory
+            self.assertEqual(run._gpu("."), "Example MIG, 10240 MiB")
+
     def test_rebuild_during_a_fold_stops_the_run(self):
         folder = self.root / "folds"
         binary = self.root / "cf-af3"
@@ -37,7 +74,7 @@ class ResumeTests(unittest.TestCase):
             new.replace(binary)
             return subprocess.CompletedProcess(cmd, 0, "", "")
 
-        with mock.patch.object(run, "_sh", return_value=None), \
+        with mock.patch.object(run, "_sh", return_value=None), mock.patch.object(run, "_gpu", return_value=None), \
              mock.patch.object(run.subprocess, "run", side_effect=rebuild) as fold, \
              self.assertRaisesRegex(SystemExit, "binary changed"):
             run.main(args)
@@ -60,7 +97,7 @@ class ResumeTests(unittest.TestCase):
 
         def submit(targets, expected):
             subset.write_text(targets)
-            with mock.patch.object(run, "_sh", return_value=None), \
+            with mock.patch.object(run, "_sh", return_value=None), mock.patch.object(run, "_gpu", return_value=None), \
                  mock.patch.object(run.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, "", "")), \
                  mock.patch("sys.stdout", new=io.StringIO()), self.assertRaises(SystemExit) as stop:
                 run.main(args)

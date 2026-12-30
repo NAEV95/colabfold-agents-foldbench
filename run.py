@@ -39,6 +39,36 @@ def _sh(repo, *c):
     return r.stdout.strip() if r.returncode == 0 else None
 
 
+def _gpu(repo):
+    import ctypes
+    import uuid
+
+    # CUDA ordinals need not match nvidia-smi indices. Use the UUID only
+    # to look up the same memory total that existing runs record.
+    try:
+        driver = ctypes.CDLL("nvcuda.dll" if os.name == "nt" else "libcuda.so.1")
+        device = ctypes.c_int()
+        if driver.cuInit(0) or driver.cuDeviceGet(ctypes.byref(device), 0):
+            return None
+        raw = ctypes.create_string_buffer(16)
+        if hasattr(driver, "cuDeviceGetUuid_v2") and not driver.cuDeviceGetUuid_v2(raw, device):
+            card = _sh(repo, "nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader",
+                       "-i", "GPU-" + str(uuid.UUID(bytes=raw.raw)))
+            if card:
+                return card
+
+        # A MIG instance has its own UUID and shares its parent's PCI address.
+        name = ctypes.create_string_buffer(256)
+        total = ctypes.c_size_t()
+        if driver.cuDeviceGetName(name, len(name), device):
+            return None
+        if driver.cuDeviceTotalMem_v2(ctypes.pointer(total), device):
+            return None
+    except (OSError, AttributeError):
+        return None
+    return f"{name.value.decode(errors='replace')}, {total.value // (1024 * 1024)} MiB"
+
+
 def has_output(out):
     return os.path.isfile(out) and os.path.getsize(out) > 0
 
@@ -105,8 +135,7 @@ def main(argv=None):
         "binary_sha256": sha,
         "commit": _sh(repo, "git", "rev-parse", "HEAD"),
         "dirty": None if git_status is None else bool(git_status),
-        "gpu": _sh(repo, "nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader", "-i",
-                   os.environ.get("CUDA_VISIBLE_DEVICES", "").split(",")[0].strip() or "0"),
+        "gpu": _gpu(repo),
         "seeds": args.seeds or "the input's",
         "settings": args.settings,
         "extra": extra,
