@@ -184,11 +184,18 @@ def unranked_target(target, draws, winner):
 def load_run(path, seed=None):
     """Read a run in one pass, including archives whose tables follow the structures."""
     def wanted(p):
-        return (p.name == "run.json" or p.name.endswith((RANKS, ".cif"))) and not _is_eval_cif(str(p))
+        return (p.name in ("run.json", "status.csv") or p.name.endswith((RANKS, ".cif"))) and not _is_eval_cif(str(p))
 
     meta = {}
     members = {}
+    failed = set()
     for p, data in files(path, wanted):
+        if p.name == "status.csv":
+            # Like score.py, allow archived targets without a status row.
+            for row in csv.DictReader(io.StringIO(data.decode())):
+                if row["exit"] != "0":
+                    failed.add(p.parent / "pred" / row["pdb_id"])
+            continue
         if p.name == "run.json":
             if meta:
                 raise ValueError(f"{path}: expected one run per input")
@@ -197,12 +204,14 @@ def load_run(path, seed=None):
         if p in members:
             raise ValueError(f"{path}: duplicate member {p}")
         if p.name.endswith(RANKS):
-            members[p] = list(csv.DictReader(io.StringIO(data.decode())))
+            members[p] = data
         else:
             try:
                 hit = under_three(data)
             except ValueError as exc:
-                raise ValueError(f"{path}: {p}: {exc}") from exc
+                # A failed fold may leave a partial CIF before status.csv arrives.
+                members[p] = ValueError(f"{path}: {p}: {exc}")
+                continue
             header = CF_HEADER.match(data)
             body = memoryview(data)[header.end():] if header else data
             members[p] = hit, hashlib.sha256(body).digest()
@@ -211,9 +220,12 @@ def load_run(path, seed=None):
     pred = any("pred" in p.parts[:-1] for p in members)
     structures, ranks = {}, {}
     for p, data in members.items():
-        if pred and "pred" not in p.parts[:-1]:
+        if p.parent in failed or (pred and "pred" not in p.parts[:-1]):
             continue
+        if isinstance(data, ValueError):
+            raise data
         if p.name.endswith(RANKS):
+            data = list(csv.DictReader(io.StringIO(data.decode())))
             key, dest = p.name[:-len(RANKS)], ranks
         else:
             key, dest = p.name, structures

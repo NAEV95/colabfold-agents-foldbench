@@ -64,6 +64,32 @@ class InterchainTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "missing ranked file"):
                 ic.load_run(p / "run")
 
+    def test_failed_folds_do_not_contribute_samples_or_winners(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(io.StringIO()) as err:
+            root = Path(tmp) / "run"
+            bad = example(root, 42)
+            ok = root / "pred" / "def"
+            ok.mkdir()
+            (ok / "def.cif").write_bytes(cif("def", CLEAR))
+            (root / "run.json").write_text(json.dumps({"targets": ["abc", "def"], "seeds": "42"}))
+            status = root / "status.csv"
+            status.write_text("pdb_id,exit\nabc,1\ndef,0\n")
+            expected = {("def", 42, 0): (False, True)}
+            self.assertEqual(ic.load_run(root), expected)
+            self.assertIn("1 targets without predictions", err.getvalue())
+
+            # A partial CIF can precede the status table in a streamed archive.
+            (bad / "abc_sample0.cif").write_bytes(b"partial")
+            status.write_text("pdb_id,exit\nabc,running\n")
+            archive = Path(tmp) / "run.tgz"
+            with tarfile.open(archive, "w:gz") as t:
+                for name in ("pred", "run.json", "status.csv"):
+                    t.add(root / name, "round/" + name)
+            self.assertEqual(ic.load_run(archive), expected)
+            status.write_text("pdb_id,exit\nabc,0\n")
+            with self.assertRaisesRegex(ValueError, "no atom_site"):
+                ic.load_run(root)
+
     def test_many_seeds_choose_top_per_seed(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp)
