@@ -95,6 +95,26 @@ class LigandPairTests(unittest.TestCase):
         self.assertFalse(ligands.success((1., .8)))
         self.assertTrue(ligands.success((1.99, .81)))
 
+    def test_ligands_cli_preserves_subset_value_and_rejects_empty_ost_or_truth(self):
+        subset_file = self.root / "--joint"
+        subset_file.write_text("t1\nt2\n", encoding="utf-8")
+        cwd = Path.cwd()
+        try:
+            import os
+            os.chdir(self.root)
+            opts, specs, wanted, different = ligands.parse_cli(["--subset", "--joint", "a:b"])
+        finally:
+            os.chdir(cwd)
+        self.assertIsNone(opts.joint)
+        self.assertEqual(specs, ["a:b"])
+        self.assertEqual(wanted, {"t1", "t2"})
+        self.assertFalse(different)
+
+        with self.assertRaisesRegex(ValueError, "--ost"):
+            ligands.parse_cli(["--joint=fb", "--ost=", "a:b"])
+        with self.assertRaisesRegex(ValueError, "--truth"):
+            ligands.parse_cli(["--joint=fb", "--truth=   ", "a:b"])
+
     def test_old_checkout_rejected(self):
         with self.assertRaisesRegex(ValueError, "FoldBench v1.1"):
             ligand_pairs.evaluator(self.root, self.root)

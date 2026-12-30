@@ -123,34 +123,64 @@ def compare_pair(spec, ref, mode, wanted, different=False, read=top):
         print(f"  {name:9s} {x[:, 1].sum() / x[:, 0].sum():{form}}  95% [{lo:{form}}, {upper}]" + ("  a loss" if hi < 0 else ""))
 
 
+def parse_cli(argv):
+    """Parse ligands.py CLI flags without letting --subset values named like flags be stolen."""
+    lig_argv, rest = [], []
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a == "--subset":
+            rest.append(a)
+            if i + 1 < len(argv):
+                rest.append(argv[i + 1])
+                i += 2
+            else:
+                i += 1
+            continue
+        if a.startswith("--subset="):
+            rest.append(a)
+            i += 1
+            continue
+        lig_argv.append(a)
+        i += 1
+    parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    parser.add_argument("--all-samples", action="store_true")
+    parser.add_argument("--joint", metavar="CHECKOUT")
+    parser.add_argument("--ost")
+    parser.add_argument("--truth")
+    opts, extra = parser.parse_known_args(lig_argv)
+    rest.extend(extra)
+    specs, wanted, different = compare.options(rest)
+    if opts.all_samples and (different or opts.joint is not None):
+        raise ValueError("--all-samples requires paired seeds and cannot be combined with --joint")
+    if opts.joint is not None:
+        if not opts.joint.strip():
+            raise ValueError("--joint needs a trusted FoldBench v1.1 checkout")
+        if opts.ost is not None and not opts.ost.strip():
+            raise ValueError("--ost needs a directory path")
+        if opts.truth is not None and not opts.truth.strip():
+            raise ValueError("--truth needs a directory path")
+    elif opts.ost is not None or opts.truth is not None:
+        raise ValueError("--ost and --truth require --joint")
+    return opts, specs, wanted, different
+
+
 if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help"):
         sys.exit(__doc__)
     try:
-        parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
-        parser.add_argument("--all-samples", action="store_true")
-        parser.add_argument("--joint", metavar="CHECKOUT")
-        parser.add_argument("--ost")
-        parser.add_argument("--truth")
-        opts, rest = parser.parse_known_args()
-        specs, wanted, different = compare.options(rest)
-        if opts.all_samples and (different or opts.joint is not None):
-            raise ValueError("--all-samples requires paired seeds and cannot be combined with --joint")
+        opts, specs, wanted, different = parse_cli(sys.argv[1:])
         pairs = pool.checked_pairs(specs, wanted, not different)
         if opts.joint is not None:
-            if not opts.joint.strip():
-                raise ValueError("--joint needs a trusted FoldBench v1.1 checkout")
             if __package__:
                 from .ligand_pairs import Joint
             else:
                 from ligand_pairs import Joint
             root = os.path.dirname(os.path.abspath(__file__))
-            read = Joint(opts.joint, opts.truth or os.path.join(root, "data", "structures"),
-                         opts.ost or os.path.join(root, "scorer", "ost", "bin")).top
+            read = Joint(opts.joint, opts.truth if opts.truth is not None else os.path.join(root, "data", "structures"),
+                         opts.ost if opts.ost is not None else os.path.join(root, "scorer", "ost", "bin")).top
             print("Ligand success from FoldBench v1.1, same reference and predicted copy")
         else:
-            if opts.ost is not None or opts.truth is not None:
-                raise ValueError("--ost and --truth require --joint")
             read = all_samples if opts.all_samples else top
             print("Legacy ligand scores. RMSD and lDDT-PLI may refer to different copies. "
                   "Use --joint for a same-copy comparison.", file=sys.stderr)
