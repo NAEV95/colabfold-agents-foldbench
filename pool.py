@@ -90,7 +90,12 @@ def checked_pairs(pairs, wanted=None, same_count=True):
     """Check all models and seeds together before reading any of their scores."""
     parsed = []
     for spec in pairs:
-        a, b = (side.split(",") for side in spec.split(":"))
+        sides = spec.split(":")
+        if len(sides) != 2:
+            sys.exit(f"{spec}: expected reference:mode")
+        a, b = (side.split(",") for side in sides)
+        if any(not r.strip() for r in a + b):
+            sys.exit(f"{spec}: empty run path")
         if same_count and len(a) != len(b):
             sys.exit(f"{spec}: as many reference runs as mode runs")
         parsed.append((spec, a, b))

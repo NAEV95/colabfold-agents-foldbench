@@ -64,5 +64,24 @@ class PoolTopValidationTests(unittest.TestCase):
             self.assertEqual(pool.top(run), {("t1", "A", "B"): 0.0, ("t1", "A", "C"): 1.0})
 
 
+class CheckedPairsValidationTests(unittest.TestCase):
+    def test_rejects_empty_run_paths_and_malformed_specs(self):
+        with tempfile.TemporaryDirectory() as td:
+            r1 = write_run(Path(td), "r1", [])
+            for bad_spec in (f"{r1},:{r1},{r1}", f",{r1}:{r1},{r1}", f"{r1}:{r1},", f":{r1}", f"{r1}:", f"{r1}:   "):
+                with self.assertRaises(SystemExit) as ctx:
+                    pool.checked_pairs([bad_spec], same_count=False)
+                self.assertIn("empty run path", str(ctx.exception))
+            for malformed in (r1, f"{r1}:{r1}:{r1}"):
+                with self.assertRaises(SystemExit) as ctx:
+                    pool.checked_pairs([malformed])
+                self.assertIn("expected reference:mode", str(ctx.exception))
+            # Control: valid pair passes cleanly
+            res = pool.checked_pairs([f"{r1}:{r1}"])
+            self.assertEqual(len(res), 1)
+            self.assertEqual(res[0][1], [r1])
+            self.assertEqual(res[0][2], [r1])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
