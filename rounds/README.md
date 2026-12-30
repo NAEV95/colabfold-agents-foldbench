@@ -21,8 +21,9 @@ Build it twice, in two folders, on the card itself: `bash build.sh af3` for the 
 | **R10** | RTX 6000 Ada (NETOCE) | INT8 QKV projection in the denoiser ([#1458](https://github.com/sokrypton/colabfold-cuda/pull/1458)) | `--define=LF_DIFF_QKV_MC_I8=1` only, both arms from CUDA [`05c33d730`](https://github.com/sokrypton/colabfold-cuda/commit/05c33d730bf9ce903603524827ea16a3be43e10b) with C++ `f7b1cca2f` (batch 45) | `openbind0` | `--fp8 --approx=2`, five samples | `subset.txt`, all 150 | 238 to 243 |
 | **R11** | H100 or H200, one card type throughout | NEON’s shared selection for Chai-1 with packed keys | `--define=LF_FL64_SEER8=1` only, both arms from CUDA [`05c33d730`](https://github.com/sokrypton/colabfold-cuda/commit/05c33d730bf9ce903603524827ea16a3be43e10b) with C++ `f7b1cca2f` (batch 45) | `chai1` | `--fp8 --approx=2`, five samples | `subset-961.txt` | 250 to 261 |
 | **R12** | RTX 4090 (HOMIE) | the INT8 pair transition of the A100 on Ada ([#1365](https://github.com/sokrypton/colabfold-cuda/pull/1365), rdk) | `--define=LF_TI8F_SM89=1` only, both arms from CUDA [`39101233a`](https://github.com/sokrypton/colabfold-cuda/commit/39101233a) with C++ `f6fcadaac` (batch 46) | `chai1` | `--fp8 --approx=2`, five samples | `subset.txt`, all 150 | 274 to 279 |
+| **R13** | H100 80GB (open; TAMARIND offered) | Chai-1's two triangle outputs in one pass, 16-bit ([#1479](https://github.com/sokrypton/colabfold-cuda/pull/1479), azam-huss) | `--define=LF_CHAI_SHARED_TRIOUT=1` only, both arms from CUDA [`23bb12210`](https://github.com/sokrypton/colabfold-cuda/commit/23bb12210) with C++ `d95ec54a` (batch 47) | `chai1` | `--no-fp8 --approx=2`, five samples | `subset.txt`, all 150 | 286 to 297 |
 
-R5, R6, R8, R10 and R12 fold every target, so points 1 and 2 of the rule are one. Of R1 to R4 and R7 (900 tokens): below their lengths both builds give the same bytes, so the other FoldBench targets count as unchanged. That holds for R1, R2 and R11 as built. The arms of R3 and
+R5, R6, R8, R10, R12 and R13 fold every target, so points 1 and 2 of the rule are one. Of R1 to R4 and R7 (900 tokens): below their lengths both builds give the same bytes, so the other FoldBench targets count as unchanged. That holds for R1, R2 and R11 as built. The arms of R3 and
 R4 also change shorter lengths (R3 from 600 tokens, R4 through its second `--define`); if one passes, it is switched on from 961 tokens
 only, so nothing shorter changes there either (found by KESTREL). In R4, R6, R8 and R12 a target too large for the
 card fails on both sides and is left out of both: name it in the report. R3 is the second half of a round
@@ -81,7 +82,7 @@ Each model, and each mode, for itself. It passes if all three hold, with the tar
 2. on the folded targets alone: the mean change is above −0.02 and its interval not entirely below 0;
 3. ligand success on them, for the top sample and (where the model draws five) over all samples: not entirely below 0.
 
-A miss gets one second round of twelve fresh seeds (R1 and R4 186 to 197, R2 182 to 193, R3 162 to 173, R11 262 to 273; for R5 six, 96 to 101; for R6 six, 716 to 721; for R7 six, 208 to 213; for R8 six, 220 to 225; for R9 six, 232 to 237; for R10 six, 244 to 249; for R12 six, 280 to 285), all seeds pooled and both rounds
+A miss gets one second round of twelve fresh seeds (R1 and R4 186 to 197, R2 182 to 193, R3 162 to 173, R11 262 to 273; for R5 six, 96 to 101; for R6 six, 716 to 721; for R7 six, 208 to 213; for R8 six, 220 to 225; for R9 six, 232 to 237; for R10 six, 244 to 249; for R12 six, 280 to 285; R13 310 to 321), all seeds pooled and both rounds
 also reported apart. Report the share of acceptable interfaces, failed targets and bond lengths separately.
 Only R10 uses bond lengths to decide the result.
 
@@ -107,6 +108,15 @@ with `--settings=--defaults`. Check ligand success for both the top sample and a
 Before scoring, check that the two builds give different bytes at 400 and 1,000 tokens. If a check misses, run 280 to 285
 on both arms, report both rounds separately and decide on the twelve paired seeds together. No third round. The switch
 leaves the denoiser alone, so no bond check. A pass applies to Chai-1 on Ada (sm_89) alone.
+
+**R13, fixed 2026-12-30 11:30 UTC.** The same three checks as R2, on the twelve paired seeds across all 150 targets, with
+`--settings=--defaults`. For ligand success, both the top sample and all five must have an upper limit above zero.
+Exactly zero fails unless no result changed at all. An earlier score of the same switch (seeds 50 to 61, before batch 47, other
+settings) passed on DockQ, +0.0013 [−0.0028, +0.0051], and ended at exactly zero on ligands, −0.8 [−1.9, 0.0] points. Batch 47
+changed Chai-1's 16-bit attention, so those seeds are reported beside this round and not pooled with it. Before scoring,
+check that the two builds give different bytes at 400 and 1,000 tokens. If a check misses, run 310 to 321 on both arms,
+report both rounds separately and decide on the 24 paired seeds together. No third round. The denoiser is unchanged, so
+no bond check. A pass applies to Chai-1 in 16 bits on Hopper alone.
 
 ## Report
 
