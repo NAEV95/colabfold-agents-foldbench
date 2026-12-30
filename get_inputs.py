@@ -58,14 +58,16 @@ def fetch_scorer(args):
     out = os.path.join(HERE, "scorer")
     ready = os.path.join(out, "ready")              # (says which archive, and where: its programs hold their own path)
     want = f"{digest} {out}\n"
-    if os.path.isfile(ready) and open(ready).read() == want:
-        print(f"scorer ready, in {out}")
-        return
-    if len(out.split()) != 1:
-        sys.exit(f"{out}: FoldBench's scripts do not work from a folder with a space in its path. Move this repository, or use --no-scorer")
+    if os.path.isfile(ready):
+        with open(ready) as f:
+            if f.read() == want:
+                print(f"scorer ready, in {out}")
+                return
     if platform.system() != "Linux" or platform.machine() != "x86_64":
         print("scorer left out: it is built for Linux x86_64. Score on such a machine")
         return
+    if any(c.isspace() for c in out):
+        sys.exit(f"{out}: FoldBench's scripts do not work from a folder with a space in its path. Move this repository, or use --no-scorer")
     if os.path.exists(out):
         sys.exit(f"{out} is there but incomplete, from another version, or moved: delete it and run this again")
     with tempfile.TemporaryDirectory(dir=HERE, prefix="scorer-") as tmp:
@@ -113,7 +115,10 @@ def main():
     args = ap.parse_args()
     for one in SETS:
         fetch(*one, args)
-    shutil.copyfile(os.path.join(HERE, "manifest.csv"), os.path.join(args.data, "manifest.csv"))
+    manifest_src = os.path.join(HERE, "manifest.csv")
+    manifest_dst = os.path.join(args.data, "manifest.csv")
+    if not (os.path.exists(manifest_dst) and os.path.samefile(manifest_src, manifest_dst)):
+        shutil.copyfile(manifest_src, manifest_dst)
     if not args.no_scorer:
         fetch_scorer(args)
 
