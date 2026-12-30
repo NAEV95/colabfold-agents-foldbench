@@ -54,7 +54,17 @@ def compare(spec, wanted=None, different=False):
 
 def options(argv):
     """(pairs, targets, different): pool.py's arguments and --different-seeds"""
-    return (*pool.arguments([a for a in argv if a != "--different-seeds"]), "--different-seeds" in argv)
+    args, different, rest = [], False, iter(argv)
+    for a in rest:
+        if a == "--subset":
+            args.append(a)
+            if (path := next(rest, None)) is not None:
+                args.append(path)
+        elif a == "--different-seeds":
+            different = True
+        else:
+            args.append(a)
+    return (*pool.arguments(args), different)
 
 
 def match(spec, ref, mode, wanted, different):
@@ -81,7 +91,7 @@ def rows(A, B, hit, value, different):
         a, b = ({k: [d[k] for d in side if k in d] for k in set().union(*side)} for side in (A, B))
         both, judged = sorted(a.keys() & b.keys()), sorted(a)
         change = {k: np.mean([value(v) for v in b[k]]) - np.mean([value(v) for v in a[k]]) for k in both}
-        hits = {k: (np.mean([hit(v) for v in a[k]]), sum(map(hit, b.get(k, ()))) / len(B)) for k in judged}
+        hits = {k: (sum(map(hit, a[k])) / len(A), sum(map(hit, b.get(k, ()))) / max(len(B), 1)) for k in judged}
         missing = sum(len(B) - len(b[k]) for k in both)
     else:
         a, b = ({k + (i,): v for i, d in enumerate(side) for k, v in d.items()} for side in (A, B))

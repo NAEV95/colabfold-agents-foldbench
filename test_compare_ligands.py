@@ -1,0 +1,241 @@
+"""Regression tests for compare.py and ligands.py edge cases."""
+import contextlib
+import csv
+import io
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+
+if __package__:
+    from . import compare, foldbench_eval as fb, ligands
+else:
+    import compare
+    import foldbench_eval as fb
+    import ligands
+
+
+def _write_csv(path, rows):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
+
+
+def _make_run(root, seed, dockq_rows, ligand_rows, targets=("a",)):
+    base = dict(seed=str(seed), sample="0", ranking_score="0.5")
+    _write_csv(root / "eval/run/prediction_reference.csv", [dict(pdb_id=t, **base) for t in targets])
+    _write_csv(
+        root / "eval/run/raw/interface_protein_protein_ost.csv",
+        [dict(pdb_id=t, **base, interface_chain_id_1="A", interface_chain_id_2="B", dockq_score=v)
+         for t, v in dockq_rows],
+    )
+    _write_csv(
+        root / "eval/run/raw/interface_protein_ligand_ost.csv",
+        [dict(pdb_id=t, **base, native_chain_id_1="A", native_chain_id_2="B", ligand_id="(X)",
+              rmsd=rmsd, **{"lddt-pli": pli}) for t, rmsd, pli in ligand_rows],
+    )
+    (root / "run.json").write_text(json.dumps({"targets": list(targets), "seeds": [seed]}))
+    (root / "eval/lookup.txt").write_text(fb.LOOKUP)
+    return str(root)
+
+
+class DifferentSeedsDenominatorTests(unittest.TestCase):
+    def test_self_comparison_with_partial_seed_coverage_is_zero_and_passes(self):
+        k = ("a", "A", "B")
+        side = [{k: 0.8}, {}]
+        mean, share, both, judged, extra, missing, rates = compare.rows(
+            side, side, lambda v: v >= 0.23, float, True
+        )
+        self.assertEqual((both, judged, extra, missing), (1, 1, 0, 1))
+        self.assertEqual(rates, [50.0, 50.0])
+        self.assertAlmostEqual(mean[0][1], 0.0)
+        self.assertAlmostEqual(share[0][1], 0.0)
+
+        with tempfile.TemporaryDirectory() as path, contextlib.redirect_stdout(io.StringIO()) as said:
+            root = Path(path)
+            r1 = _make_run(root / "r1", 1, [("a", "0.8")], [("a", "1.0", "0.9")])
+            r2 = _make_run(root / "r2", 2, [("a", "")], [("a", "", "")])
+            ok = compare.compare_pair("self", [r1, r2], [r1, r2], {"a"}, different=True)
+            self.assertTrue(ok)
+            out = said.getvalue()
+            self.assertIn("+0.00  95% [+0.00, +0.00]  within", out)
+
+        with tempfile.TemporaryDirectory() as path, contextlib.redirect_stdout(io.StringIO()) as said:
+            root = Path(path)
+            r1 = _make_run(root / "r1", 1, [("a", "0.8")], [("a", "1.0", "0.9")])
+            r2 = _make_run(root / "r2", 2, [("a", "")], [("a", "", "")])
+            ligands.compare_pair("self", [r1, r2], [r1, r2], {"a"}, different=True)
+            out = said.getvalue()
+            self.assertIn("success 50.0% in the reference, 50.0% in the mode", out)
+            self.assertIn("+0.0  95% [+0.0, +0.0]", out)
+            self.assertNotIn("a loss", out)
+
+    def test_higher_mode_coverage_is_positive_delta_in_compare_and_ligands(self):
+        k = ("a", "A", "B")
+        ref_scores = [{k: 0.8}] + [{} for _ in range(5)]
+        mode_scores = [{k: 0.8} for _ in range(4)] + [{} for _ in range(2)]
+        _, share, both, judged, extra, missing, rates = compare.rows(
+            ref_scores, mode_scores, lambda v: v >= 0.23, float, True
+        )
+        self.assertEqual((both, judged, extra, missing), (1, 1, 0, 2))
+        self.assertAlmostEqual(rates[0], 100.0 / 6.0)
+        self.assertAlmostEqual(rates[1], 400.0 / 6.0)
+        self.assertAlmostEqual(share[0][1], 50.0)
+
+        with tempfile.TemporaryDirectory() as path, contextlib.redirect_stdout(io.StringIO()) as said:
+            root = Path(path)
+            refs = [
+                _make_run(root / f"r{i}", i, [("a", "0.8" if i == 0 else "")],
+                          [("a", "1.0", "0.9") if i == 0 else ("a", "", "")])
+                for i in range(6)
+            ]
+            modes = [
+                _make_run(root / f"m{i}", 10 + i, [("a", "0.8" if i < 4 else "")],
+                          [("a", "1.0", "0.9") if i < 4 else ("a", "", "")])
+                for i in range(6)
+            ]
+            ligands.compare_pair("ref:mode", refs, modes, {"a"}, different=True)
+            out = said.getvalue()
+            self.assertIn("success 16.7% in the reference, 66.7% in the mode", out)
+            self.assertIn("+50.0  95% [+50.0, +50.0]", out)
+
+    def test_empty_side_does_not_divide_by_zero(self):
+        k = ("a", "A", "B")
+        _, share, both, judged, extra, missing, rates = compare.rows(
+            [{k: 0.8}], [], lambda v: v >= 0.23, float, True
+        )
+        self.assertEqual((both, judged, extra, missing), (0, 1, 0, 0))
+        self.assertEqual(rates, [100.0, 0.0])
+        self.assertAlmostEqual(share[0][1], -100.0)
+
+        _, _, both, judged, extra, missing, rates = compare.rows(
+            [], [{k: 0.8}], lambda v: v >= 0.23, float, True
+        )
+        self.assertEqual((both, judged, extra, missing), (0, 0, 1, 0))
+        self.assertEqual(rates, [0.0, 0.0])
+
+        _, _, both, judged, extra, missing, rates = compare.rows(
+            [], [], lambda v: v >= 0.23, float, True
+        )
+        self.assertEqual((both, judged, extra, missing), (0, 0, 0, 0))
+        self.assertEqual(rates, [0.0, 0.0])
+
+
+class CompareOptionsTests(unittest.TestCase):
+    def test_subset_value_named_different_seeds_is_preserved(self):
+        with tempfile.TemporaryDirectory() as path:
+            root = Path(path)
+            (root / "--different-seeds").write_text("t1\nt2\n")
+            (root / "sub.txt").write_text("t3\n")
+            prev = os.getcwd()
+            os.chdir(root)
+            try:
+                self.assertEqual(
+                    compare.options(["--subset", "--different-seeds", "a:b"]),
+                    (["a:b"], {"t1", "t2"}, False),
+                )
+                self.assertEqual(
+                    compare.options(["--subset=--different-seeds", "a:b"]),
+                    (["a:b"], {"t1", "t2"}, False),
+                )
+                self.assertEqual(
+                    compare.options(["--subset", "--different-seeds", "--different-seeds", "a:b"]),
+                    (["a:b"], {"t1", "t2"}, True),
+                )
+                self.assertEqual(
+                    compare.options(["--different-seeds", "--subset", "sub.txt", "a:b"]),
+                    (["a:b"], {"t3"}, True),
+                )
+                self.assertEqual(
+                    compare.options(["--subset", "sub.txt", "--different-seeds", "a:b"]),
+                    (["a:b"], {"t3"}, True),
+                )
+                self.assertEqual(
+                    compare.options(["--subset", "sub.txt", "a:b", "--different-seeds"]),
+                    (["a:b"], {"t3"}, True),
+                )
+                with self.assertRaisesRegex(SystemExit, "--subset needs a file"):
+                    compare.options(["--subset"])
+            finally:
+                os.chdir(prev)
+
+
+class LigandsTopValidationTests(unittest.TestCase):
+    def _setup_run(self, root, ligand_rows):
+        run = root / "eval/run"
+        (run / "raw").mkdir(parents=True, exist_ok=True)
+        (run / "prediction_reference.csv").write_text(
+            "pdb_id,seed,sample,ranking_score\na,1,0,1.0\na,1,1,0.5\n"
+        )
+        header = "pdb_id,native_chain_id_1,native_chain_id_2,ligand_id,seed,sample,rmsd,lddt-pli\n"
+        (run / "raw/interface_protein_ligand_ost.csv").write_text(header + "".join(ligand_rows))
+
+    def test_rejects_out_of_range_metrics_and_accepts_boundaries(self):
+        with tempfile.TemporaryDirectory() as path:
+            root = Path(path)
+            for rmsd, pli in (("-1.0", "0.9"), ("1.0", "-0.01"), ("1.0", "1.5"), ("nan", "0.9"), ("1.0", "inf")):
+                with self.subTest(rmsd=rmsd, pli=pli):
+                    self._setup_run(root, [f"a,A,B,X,1,0,{rmsd},{pli}\n"])
+                    self.assertEqual(ligands.top(path), {})
+
+            self._setup_run(root, [
+                "a,A,B,X0,1,0,0.0,1.0\n",
+                "a,A,B,X1,1,0,0.0,0.0\n",
+                "a,A,B,X2,1,0,10.5,0.5\n",
+            ])
+            self.assertEqual(
+                ligands.top(path),
+                {
+                    ("a", "A", "B", "X0"): (0.0, 1.0),
+                    ("a", "A", "B", "X1"): (0.0, 0.0),
+                    ("a", "A", "B", "X2"): (10.5, 0.5),
+                },
+            )
+
+    def test_conflicting_valid_vs_invalid_duplicate_rows_raise(self):
+        bad_rows = [
+            "a,A,B,X,1,0,,\n",
+            "a,A,B,X,1,0,,0.9\n",
+            "a,A,B,X,1,0,1.0,\n",
+            "a,A,B,X,1,0,nan,0.9\n",
+            "a,A,B,X,1,0,1.0,nan\n",
+            "a,A,B,X,1,0,inf,0.9\n",
+            "a,A,B,X,1,0,-inf,0.9\n",
+            "a,A,B,X,1,0,-1.0,0.9\n",
+            "a,A,B,X,1,0,1.0,1.5\n",
+            "a,A,B,X,1,0,1.0,-0.1\n",
+        ]
+        good = "a,A,B,X,1,0,1.0,0.9\n"
+        with tempfile.TemporaryDirectory() as path:
+            root = Path(path)
+            for bad in bad_rows:
+                for order, rows in (("good_then_bad", [good, bad]), ("bad_then_good", [bad, good])):
+                    with self.subTest(order=order, bad=bad.strip()):
+                        self._setup_run(root, rows)
+                        with self.assertRaisesRegex(ValueError, "conflicting ligand scores"):
+                            ligands.top(path)
+
+    def test_identical_valid_or_all_invalid_duplicate_rows_allowed(self):
+        with tempfile.TemporaryDirectory() as path:
+            root = Path(path)
+            self._setup_run(root, [
+                "a,A,B,X,1,0,1,0.9\n",
+                "a,A,B,X,1,0,1.0,.9\n",
+                "a,A,B,X,1,1,-1.0,1.5\n",
+                "a,A,B,X,1,1,3.0,0.2\n",
+            ])
+            self.assertEqual(ligands.top(path), {("a", "A", "B", "X"): (1.0, 0.9)})
+
+            self._setup_run(root, [
+                "a,A,B,X,1,0,,\n",
+                "a,A,B,X,1,0,nan,0.9\n",
+                "a,A,B,X,1,0,-1.0,0.9\n",
+            ])
+            self.assertEqual(ligands.top(path), {})
+
+
+if __name__ == "__main__":
+    unittest.main()

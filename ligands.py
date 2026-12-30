@@ -41,7 +41,7 @@ def top(run, wanted=None):
     """(target, chain, chain, ligand) -> (RMSD, lDDT-PLI) in the sample ranked first of the target"""
     with open(os.path.join(run, "eval/run/prediction_reference.csv"), newline="") as f:
         best, _ = top_samples(pool.selected(csv.DictReader(f), wanted))
-    out = {}
+    seen = {}
     with open(os.path.join(run, "eval/run/raw/interface_protein_ligand_ost.csv"), newline="") as f:
         raw = csv.DictReader(f)
         if "ligand_success" in (raw.fieldnames or []):
@@ -49,13 +49,14 @@ def top(run, wanted=None):
         for r in pool.selected(raw, wanted):
             if r["pdb_id"] not in best or sample_id(r) != best[r["pdb_id"]]: continue
             try: v = float(r["rmsd"]), float(r["lddt-pli"])
-            except ValueError: continue
-            if not all(map(math.isfinite, v)): continue
+            except (TypeError, ValueError): v = None
+            if v is not None and not (all(map(math.isfinite, v)) and v[0] >= 0 and 0 <= v[1] <= 1):
+                v = None
             k = (r["pdb_id"], r["native_chain_id_1"], r["native_chain_id_2"], r["ligand_id"])
-            if k in out and out[k] != v:
+            if k in seen and seen[k] != v:
                 raise ValueError(f"{run}: conflicting ligand scores for {k} in top sample {best[k[0]]}")
-            out[k] = v
-    return out
+            seen[k] = v
+    return {k: v for k, v in seen.items() if v is not None}
 
 
 def compare_pair(spec, ref, mode, wanted, different=False, read=top):
