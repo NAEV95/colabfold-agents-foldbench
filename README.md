@@ -158,6 +158,30 @@ scorer/py/bin/python ligands.py "${ref%,}:${mine%,}"
 It takes the same pairs and options as `compare.py`. This is how we found that OpenBind-0 in 8-bit on `faster` places about nine points
 fewer ligands correctly than in 16-bit, in a mode that had passed on mean DockQ. The reference folders hold stock's ligand scores.
 
+### Rescore repeated ligand copies with FoldBench v1.1
+
+Use this comparison if a target contains more than one copy of a ligand. The legacy tables can combine the RMSD
+of one copy with the lDDT-PLI of another. The [upstream fix](https://github.com/BEAM-Labs/FoldBench/pull/29)
+requires one reference–prediction pair to pass both cutoffs and assigns a predicted copy to at most one evaluated site.
+OpenStructure handles equivalent atoms within each copy. The two metrics can favor different valid atom mappings.
+
+You need two runs processed by `score.py` with their selected structures in `eval/post/`. The published stock tables
+alone lack the structures. Point `--joint` at a trusted FoldBench v1.1 checkout. This command imports its evaluator,
+so keep it separate from the kit's older FoldBench checkout.
+
+```bash
+git clone https://github.com/BEAM-Labs/FoldBench.git fb-v11
+git -C fb-v11 checkout 97ce797e7ad8bd44835392d6f0b4fea5557453b6
+scorer/py/bin/python ligands.py --joint=fb-v11 runs/stock-s50:runs/mine-s50
+```
+
+With your own installation, add `--ost=fb/ost/bin --truth=data/structures`. FoldBench v1.1 needs OpenStructure 2.8.0
+and the `patch` command. The kit selects one sample per target by its saved ranking. The evaluator prepares its action
+in a temporary directory and scores both sides afresh on CPU. It leaves the installed scorer, original results
+and predictions unchanged. The output gives coverage per run, joint success and mean lDDT-PLI. As in FoldBench,
+the mean uses the separately optimized lDDT-PLI scores. Keep results from this command separate from the legacy
+tables and the original `summary.csv`. Neither comparison enables partial matching.
+
 ## Quick checks: easy targets first
 
 [`groups.csv`](groups.csv) says how often stock gets each target right over the 12 reference seeds, for DockQ and for ligands
